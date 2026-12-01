@@ -805,7 +805,9 @@ register_lmm_reducers <- function() {
     options_schema = list(
       fit = c("REML", "ML"),
       theta_mode = c("pooled", "voxelwise"),
-      covariance = c("diag", "full")
+      covariance = c("diag", "full"),
+      slope = NULL,
+      center_slope = NULL
     ),
     input_shape = "joint_contrast"
   )
@@ -843,7 +845,9 @@ register_lmm_reducers <- function() {
     options_schema = list(
       fit = c("REML", "ML"),
       theta_mode = "voxelwise",
-      covariance = c("diag", "full")
+      covariance = c("diag", "full"),
+      slope = NULL,
+      center_slope = NULL
     ),
     input_shape = "joint_contrast",
     model_contract = list(

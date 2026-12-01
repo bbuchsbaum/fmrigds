@@ -19,7 +19,7 @@ map_linear(
 
 \item{to_space}{Target space descriptor or name}
 
-\item{operator}{Mapping operator (matrix/function)}
+\item{operator}{Mapping operator (base matrix, Matrix object, or function)}
 
 \item{by_subject}{Optional named list of subject-specific operator descriptors/functions}
 

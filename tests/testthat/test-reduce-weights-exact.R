@@ -12,7 +12,9 @@ test_that("weights scheme reaches the reducer next to a weights_* option", {
     },
     requires = "beta",
     provides = "beta_g",
-    options_schema = list(weights = c("1/var", "equal", "custom"))
+    options_schema = list(weights = c("1/var", "equal", "custom")),
+    # This probe deliberately carries a reducer-specific weights_* payload.
+    allow_unknown_options = TRUE
   )
   on.exit(rm(list = "test:weights_probe", envir = fmrigds:::.gds_reducers), add = TRUE)
   beta <- array(rnorm(24), c(4, 6, 1), dimnames = list(NULL, sprintf("s%d", 1:6), "c1"))

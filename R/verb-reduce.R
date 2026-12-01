@@ -43,10 +43,23 @@
 #' For worked examples, see `vignette("fmrigds")` for the basic source -> plan
 #' -> compute workflow and `vignette("as-plan-and-spatial-fdr")` for chaining
 #' verbs on realised GDS objects.
-#' @param options Additional reducer options. Common examples include
-#'   `tau2 = NULL`, `custom_weights`, or for restricted LMM reducers
-#'   `list(fit = "REML", theta_mode = "pooled")` plus
-#'   `list(slope = "time", covariance = "diag")` for `"lmm:ri_slope1"`.
+#' @param options Named list of options for the selected reducer. For example,
+#'   `list(tau2 = "REML", inference = "HK")` requests small-sample inference
+#'   with the summary random-effects reducer. See [register_reducer()] for
+#'   declaring options in custom reducers.
+#'
+#' Random-effects summary inference (`"random"`/`"meta:re"`):
+#' - `tau2 = "DL"` (the default) uses DerSimonian--Laird; `tau2 = "REML"`
+#'   uses an intercept-only restricted-likelihood estimate separately at each
+#'   sample and contrast.
+#' - `inference = "wald"` (the default) reports normal-tail inference.
+#'   `"HK"` uses the Hartung--Knapp variance scale and a t reference with
+#'   `n_eff - 1` degrees of freedom; `"modified_HK"` applies the same t
+#'   inference but never permits the variance scale below one. Estimation and
+#'   inference are deliberately independent, so each inference choice can be
+#'   paired with either `tau2` estimator.
+#' - Defaults retain the compiled DL/Wald implementation. REML or either
+#'   small-sample option uses the R implementation.
 #'
 #' Note: Current grouping is per-contrast. Values other than "contrast" are
 #' not interpreted yet; future versions may extend grouping to other
@@ -161,8 +174,11 @@
 #'   (see [reducer-ols-voxelwise]).
 #' - `"fixed"`/`"meta:fe"` and `"random"`/`"meta:re"`: `beta_g`, `var_g`,
 #'   `se_g`, `z_g`, `p_g`, `Q`, `I2`, `n_eff` (random-effects also adds
-#'   `tau2`). `n_eff` is the number of finite subject-level inputs used for
-#'   each sample and contrast.
+#'   `tau2`). With random-effects `inference = "HK"` or `"modified_HK"`,
+#'   `t_g` and `df` are also emitted; `se_g`/`var_g` include the selected
+#'   Hartung--Knapp scale and `z_g` is the signed normal equivalent of `t_g`.
+#'   `n_eff` is the number of finite subject-level inputs used for each sample
+#'   and contrast.
 #' - `"meta:fe_reg"`/`"meta:re_reg"`: per-term `coef:<term>`,
 #'   `se_coef:<term>`, normal-approximation `z_coef:<term>` and
 #'   `p_coef:<term>`, plus `Q`, `df_res` (random-effects also adds `tau2`).

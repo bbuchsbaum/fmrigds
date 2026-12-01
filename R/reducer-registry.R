@@ -8,7 +8,11 @@
 #' @param fun Function(beta, var, X, z, p, df, df1, df2, opts) -> named list
 #' @param requires Character vector of required inputs, e.g., c("beta","var")
 #' @param provides Character vector of outputs to be written
-#' @param options_schema Optional schema for options
+#' @param options_schema Optional schema for options. Its names declare the
+#'   accepted options; character values additionally enumerate allowed values.
+#' @param allow_unknown_options Logical; whether this reducer explicitly accepts
+#'   option names beyond `options_schema`. Use only for
+#'   custom reducers that intentionally interpret an open-ended option list.
 #' @param input_shape Reducer execution mode: `"contrastwise"` (default) or
 #'   `"joint_contrast"` for reducers that consume the full contrast axis jointly
 #' @param model_contract Optional declarative description of the reducer's
@@ -48,8 +52,17 @@ register_reducer <- function(name,
                              frame_fun = NULL,
                              extra_inputs = character(),
                              optional_provides = character(),
-                             uses_space = FALSE) {
+                             uses_space = FALSE,
+                             allow_unknown_options = FALSE) {
   stopifnot(is.character(name), length(name) == 1L, is.function(fun))
+  options_schema <- options_schema %||% list()
+  if (!is.list(options_schema)) {
+    stop("`options_schema` must be a list.", call. = FALSE)
+  }
+  if (!is.logical(allow_unknown_options) || length(allow_unknown_options) != 1L ||
+      is.na(allow_unknown_options)) {
+    stop("`allow_unknown_options` must be TRUE or FALSE.", call. = FALSE)
+  }
   if (!is.null(frame_fun) && !is.function(frame_fun)) {
     stop("`frame_fun` must be NULL or a function.", call. = FALSE)
   }
@@ -70,6 +83,7 @@ register_reducer <- function(name,
     requires = as.character(requires),
     provides = as.character(provides),
     options_schema = options_schema,
+    allow_unknown_options = isTRUE(allow_unknown_options),
     input_shape = input_shape,
     model_contract = model_contract,
     diagnostics = diagnostics,

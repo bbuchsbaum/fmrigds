@@ -74,14 +74,16 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
   attachments <- list()
 
   param_arrays <- list()
-  # Validate and prepare reducer options once
-  opts_root <- validate_reducer_options(reducer$options_schema %||% list(), node$options %||% list())
-  if (isTRUE(reducer$uses_space) && is.null(opts_root[["space"]])) {
-    opts_root[["space"]] <- space
-  }
-  if (length(extra_inputs) && !is.null(opts_root$inputs)) {
+  # Keep this contract-specific diagnostic ahead of generic option validation.
+  # The engine itself supplies `opts$inputs` for declared extra assays.
+  if (length(extra_inputs) && !is.null(node$options[["inputs"]])) {
     stop("options$inputs is reserved for the per-feature assays of reducer '",
          reducer$name, "'.", call. = FALSE)
+  }
+  # Validate and prepare reducer options once
+  opts_root <- .validate_registered_reducer_options(reducer, node$options %||% list())
+  if (isTRUE(reducer$uses_space) && is.null(opts_root[["space"]])) {
+    opts_root[["space"]] <- space
   }
   # A formula is authoritative and is always resolved against the realized
   # subject axis. Never reuse a plan-construction-time X after subject
@@ -286,7 +288,7 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
 }
 
 .apply_joint_reducer <- function(node, reducer, arrays, subjects, contrasts = NULL, col_data = NULL, contrast_data = NULL) {
-  opts_root <- validate_reducer_options(reducer$options_schema %||% list(), node$options %||% list())
+  opts_root <- .validate_registered_reducer_options(reducer, node$options %||% list())
   res <- reducer$fun(
     arrays = arrays,
     design = .build_joint_reducer_design(

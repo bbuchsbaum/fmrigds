@@ -18,7 +18,7 @@ Load a plan from JSON
 }
 \section{Security}{
 
-Map families and \code{map_linear} operators are restored with
+Sparse operators, map families and \code{map_linear} objects are restored with
 \code{\link[base:serialize]{base::unserialize()}}, which can execute arbitrary code embedded in a
 crafted file. Only call \code{load_plan()} on files you created or otherwise
 trust.

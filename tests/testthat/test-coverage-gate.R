@@ -826,7 +826,7 @@ test_that("optimizer/verb/align leftovers close the final coverage gap", {
 
   # align_matrix Matrix / list / error paths
   expect_equal(fmrigds:::.align_matrix(diag(2)), diag(2))
-  expect_equal(fmrigds:::.align_matrix(Matrix::Diagonal(2)), diag(2))
+  expect_identical(fmrigds:::.align_matrix(Matrix::Diagonal(2)), Matrix::Diagonal(2))
   expect_equal(fmrigds:::.align_matrix(list(matrix = diag(2))), diag(2))
   expect_error(fmrigds:::.align_matrix("bad"), "matrix or list")
   expect_error(

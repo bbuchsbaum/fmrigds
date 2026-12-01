@@ -1,5 +1,26 @@
 # Variance propagation -----------------------------------------------------
 
+# Return nonzero column indices and coefficients without scanning a full sparse
+# row. Expanding symmetric and unit-triangular storage preserves implied entries.
+.map_rows <- function(M) {
+  if (inherits(M, "sparseMatrix")) {
+    M <- methods::as(M, "dMatrix")
+    M <- methods::as(M, "generalMatrix")
+    rows <- methods::as(Matrix::drop0(M), "RsparseMatrix")
+    return(function(i) {
+      start <- rows@p[i] + 1L
+      end <- rows@p[i + 1L]
+      pos <- if (end < start) integer() else seq.int(start, end)
+      list(idx = rows@j[pos] + 1L, w = rows@x[pos])
+    })
+  }
+  function(i) {
+    row <- as.numeric(M[i, ])
+    idx <- which(row != 0)
+    list(idx = idx, w = row[idx])
+  }
+}
+
 #' Propagate variance assuming independent samples
 #'
 #' @param M Mapping matrix \code{[n_target x n_source]}
@@ -13,23 +34,18 @@ propagate_variance_independent <- function(M, beta, var) {
   if (!is.matrix(M) && !inherits(M, "Matrix")) {
     stop("M must be matrix or Matrix", call. = FALSE)
   }
-  M <- as.matrix(M)
-
-  dims <- dim(beta)
-  n_target <- nrow(M)
-
-  beta_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  var_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  M2 <- M^2
-
-  for (j in seq_len(dims[2])) {
-    for (k in seq_len(dims[3])) {
-      beta_out[, j, k] <- M %*% beta[, j, k]
-      var_out[, j, k] <- M2 %*% var[, j, k]
-    }
+  # Sparse products skip structural zeros, including when an unused input
+  # is missing. Remove explicitly stored zeros to give them the same meaning.
+  if (inherits(M, "sparseMatrix") || any(!is.finite(beta)) || any(!is.finite(var))) {
+    M <- Matrix::drop0(Matrix::Matrix(M, sparse = TRUE))
   }
-
-  list(beta = beta_out, var = var_out)
+  dims <- dim(beta)
+  out_dim <- c(nrow(M), dims[-1L])
+  apply_weights <- function(weights, values) {
+    product <- weights %*% matrix(values, nrow = dims[1L])
+    array(as.numeric(product), dim = out_dim)
+  }
+  list(beta = apply_weights(M, beta), var = apply_weights(M^2, var))
 }
 
 #' Propagate variance using supplied covariance blocks
@@ -63,7 +79,7 @@ propagate_variance_covariance <- function(M, beta, var, cov_provider) {
   if (!is.matrix(M) && !inherits(M, "Matrix")) {
     stop("M must be matrix or Matrix", call. = FALSE)
   }
-  M <- as.matrix(M)
+  row_at <- .map_rows(M)
 
   dims <- dim(beta)
   n_target <- nrow(M)
@@ -80,10 +96,10 @@ propagate_variance_covariance <- function(M, beta, var, cov_provider) {
   var_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   for (i in seq_len(n_target)) {
-    w_full <- M[i, ]
-    idx <- which(w_full != 0)
+    row <- row_at(i)
+    idx <- row$idx
     if (!length(idx)) next
-    w <- w_full[idx]
+    w <- row$w
     Sigma <- cov_provider(idx)
     if (!is.matrix(Sigma) || nrow(Sigma) != length(idx) || ncol(Sigma) != length(idx)) {
       stop("cov_provider must return square matrix matching index length", call. = FALSE)

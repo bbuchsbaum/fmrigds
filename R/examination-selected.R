@@ -215,9 +215,8 @@
     delta_stat = array(NA_real_, c(n_selected, n_estimand, n_sample)),
     subject_valid = matrix(FALSE, n_selected, n_sample)
   )
-  options <- validate_reducer_options(
-    reducer$options_schema %||% list(),
-    options %||% list()
+  options <- .validate_registered_reducer_options(
+    reducer, options %||% list()
   )
   full_stat_re_reg <- NULL
   if (!identical(reducer$name, "meta:re") && n_selected) {

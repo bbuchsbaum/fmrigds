@@ -19,7 +19,6 @@ apply_map_to <- function(node, arrays) {
   if (!is.matrix(map) && !inherits(map, "Matrix")) {
     stop("map must be matrix or map_linear", call. = FALSE)
   }
-  map <- as.matrix(map)
   .check_map_columns(map, arrays, context = "map_to()")
 
   has_beta_var <- all(c("beta", "var") %in% names(arrays))
@@ -27,6 +26,9 @@ apply_map_to <- function(node, arrays) {
   if (has_beta_var) {
     arrays <- .map_with_effect_scale(arrays, map, node$uncertainty)
   } else {
+    if (!node$uncertainty$mode %in% c("independent", "none")) {
+      stop("Unsupported uncertainty mode for evidence combination: ", node$uncertainty$mode, call. = FALSE)
+    }
     arrays <- .map_without_effect_scale(arrays, map, combine)
   }
 
@@ -49,31 +51,44 @@ apply_map_to <- function(node, arrays) {
   invisible(TRUE)
 }
 
-# Effect-scale map: beta/var are propagated through the operator, df is
-# propagated by Satterthwaite (df_rule = "satterthwaite") or broadcast when it
-# is constant per subject/contrast; every other assay is dropped and the
-# derived statistics are recomputed (see .reset_after_transform()).
 .map_with_effect_scale <- function(arrays, map, uncertainty) {
   var_source <- arrays$var
   df_source <- arrays$df
   had_stats <- any(c("z", "p") %in% names(arrays))
 
-  res <- switch(uncertainty$mode,
-    independent = propagate_variance_independent(map, arrays$beta, arrays$var),
-    cov_provider = propagate_variance_covariance(map, arrays$beta, arrays$var, uncertainty$cov_provider),
-    stop("Unsupported uncertainty mode: ", uncertainty$mode, call. = FALSE)
-  )
+  res <- .map_effect_variance(map, arrays$beta, arrays$var, uncertainty)
 
   out <- list(beta = res$beta, var = res$var)
   if (!is.null(df_source)) {
-    out$df <- if (identical(uncertainty$df_rule, "satterthwaite")) {
-      aggregate_df_satterthwaite(map, var_source, df_source)
-    } else {
-      .broadcast_constant_df(df_source, nrow(map))
-    }
+    out$df <- .map_df(map, var_source, df_source, uncertainty)
   }
 
-  .reset_after_transform(out, c("beta", "var", "df"), had_stats = had_stats)
+  .reset_after_transform(out, c("beta", "var", "df"),
+                         had_stats = had_stats && uncertainty$mode == "independent")
+}
+
+.map_effect_variance <- function(map, beta, var, uncertainty) {
+  switch(uncertainty$mode,
+    independent = propagate_variance_independent(map, beta, var),
+    cov_provider = propagate_variance_covariance(map, beta, var, uncertainty$cov_provider),
+    stop("Unsupported uncertainty mode: ", uncertainty$mode, call. = FALSE)
+  )
+}
+
+.map_df <- function(map, var_source, df_source, uncertainty) {
+  if (uncertainty$mode == "cov_provider") {
+    if (identical(uncertainty$df_rule, "satterthwaite")) {
+      stop("Satterthwaite df requires independent uncertainty", call. = FALSE)
+    }
+    if (identical(uncertainty$df_rule, "shared")) {
+      return(.shared_model_df(map, df_source))
+    }
+    return(NULL)
+  }
+  if (identical(uncertainty$df_rule, "satterthwaite")) {
+    return(aggregate_df_satterthwaite(map, var_source, df_source))
+  }
+  .broadcast_constant_df(df_source, nrow(map))
 }
 
 .map_without_effect_scale <- function(arrays, map, combine) {
@@ -98,18 +113,17 @@ apply_map_to <- function(node, arrays) {
 }
 
 .combine_stouffer <- function(arrays, map) {
-  map <- as.matrix(map)
+  row_at <- .map_rows(map)
   dims <- dim(arrays$z)
   n_target <- nrow(map)
   z_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
 
   for (i in seq_len(n_target)) {
-    w <- map[i, ]
+    row <- row_at(i)
+    w <- row$w
+    idx <- row$idx
     denom <- sum(w^2)
     if (denom <= 0) next
-    idx <- which(w != 0)
-    if (!length(idx)) next
-    w <- w[idx]
     for (j in seq_len(dims[2])) {
       for (k in seq_len(dims[3])) {
         z_out[i, j, k] <- sum(w * arrays$z[idx, j, k]) / sqrt(denom)
@@ -123,7 +137,7 @@ apply_map_to <- function(node, arrays) {
 }
 
 .combine_fisher <- function(arrays, map) {
-  map <- as.matrix(map)
+  row_at <- .map_rows(map)
   dims <- if ("z" %in% names(arrays)) dim(arrays$z) else dim(arrays$p)
   n_target <- nrow(map)
   chi_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
@@ -131,8 +145,7 @@ apply_map_to <- function(node, arrays) {
   log_p_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
 
   for (i in seq_len(n_target)) {
-    w <- map[i, ]
-    idx <- which(w != 0)
+    idx <- row_at(i)$idx
     if (!length(idx)) next
     for (j in seq_len(dims[2])) {
       for (k in seq_len(dims[3])) {

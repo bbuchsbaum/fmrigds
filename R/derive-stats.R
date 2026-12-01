@@ -109,11 +109,12 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
   n_target <- nrow(M)
   df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
 
+  row_at <- .map_rows(M)
   for (i in seq_len(n_target)) {
-    w <- as.numeric(M[i, ])
-    idx <- which(w != 0)
+    row <- row_at(i)
+    idx <- row$idx
     if (!length(idx)) next
-    w <- w[idx]
+    w <- row$w
 
     for (j in seq_len(dims[2])) {
       for (k in seq_len(dims[3])) {
@@ -121,11 +122,31 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
         df <- df_source[idx, j, k]
         numerator <- (sum((w^2) * s2))^2
         denominator <- sum((w^4) * (s2^2) / df)
-        df_out[i, j, k] <- if (denominator > 0) numerator / denominator else Inf
+        if (!is.na(denominator)) {
+          df_out[i, j, k] <- if (denominator > 0) numerator / denominator else Inf
+        }
       }
     }
   }
   df_out
+}
+
+.shared_model_df <- function(map, df_source) {
+  row_at <- .map_rows(map)
+  out <- array(NA_real_, c(nrow(map), dim(df_source)[-1L]))
+  for (i in seq_len(nrow(map))) {
+    idx <- row_at(i)$idx
+    if (!length(idx)) next
+    for (j in seq_len(dim(out)[2L])) {
+      for (k in seq_len(dim(out)[3L])) {
+        df <- df_source[idx, j, k]
+        if (anyNA(df)) next
+        if (any(df != df[1L])) stop("Shared model df differ among contributors", call. = FALSE)
+        out[i, j, k] <- df[1L]
+      }
+    }
+  }
+  out
 }
 
 .broadcast_df <- function(df, target_dim) {

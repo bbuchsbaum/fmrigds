@@ -4,7 +4,12 @@
 \alias{validate_reducer_options}
 \title{Validate reducer options against schema}
 \usage{
-validate_reducer_options(schema, opts)
+validate_reducer_options(
+  schema,
+  opts,
+  allow_unknown = FALSE,
+  scalar_enums = FALSE
+)
 }
 \description{
 Validate reducer options against schema

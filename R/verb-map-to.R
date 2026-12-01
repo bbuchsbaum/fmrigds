@@ -2,8 +2,10 @@
 #'
 #' @param x Plan, source, or realised GDS
 #' @param target_space Target space descriptor or identifier
-#' @param map Mapping object (`map_linear` or matrix)
-#' @param uncertainty [`UncertaintyRule`] instance controlling variance propagation
+#' @param map Mapping object (`map_linear`, base matrix or Matrix object)
+#' @param uncertainty [`UncertaintyRule`] instance controlling variance propagation.
+#'   Defaults to the rule stored in a `map_linear` object, or independent inputs
+#'   when a matrix is supplied.
 #' @param combine Optional evidence combiner when effect scale absent
 #'
 #' @return Updated plan
@@ -13,6 +15,7 @@ map_to <- function(x,
                    map,
                    uncertainty = UncertaintyRule("independent"),
                    combine = NULL) {
+  if (missing(uncertainty) && inherits(map, "map_linear")) uncertainty <- map$uncertainty
   if (!inherits(uncertainty, "gds_uncertainty_rule")) {
     stop("`uncertainty` must be a gds_uncertainty_rule", call. = FALSE)
   }
