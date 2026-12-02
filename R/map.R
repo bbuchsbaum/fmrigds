@@ -2,7 +2,7 @@
 #'
 #' @param from_space Source space descriptor or name
 #' @param to_space Target space descriptor or name
-#' @param operator Mapping operator (matrix/function)
+#' @param operator Mapping operator (base matrix, Matrix object, or function)
 #' @param by_subject Optional named list of subject-specific operator descriptors/functions
 #' @param traits List of map traits (orthogonal, mass_preserving)
 #' @param uncertainty [`UncertaintyRule`] controlling variance propagation
@@ -155,8 +155,14 @@ WarpFamily <- function(name,
 
 #' Specify how uncertainty is propagated through a map
 #'
-#' @param mode One of "independent", "cov_provider", "kernel", "none"
-#' @param df_rule Degrees of freedom aggregation rule
+#' @param mode Effect and variance mapping supports "independent" and "cov_provider".
+#'   "none" can describe a statistics-only combiner. Effect-scale mapping and
+#'   alignment reject "none" and the reserved "kernel" mode.
+#' @param df_rule Independent inputs default to "satterthwaite". For independent
+#'   inputs, "none" carries forward constant source df. With a covariance
+#'   provider, the default "none" omits df and tail probabilities. Use "shared"
+#'   only when the inputs have a common model variance scale and residual df
+#'   among contributors to each target within each subject and contrast.
 #' @param cov_provider Optional covariance provider function
 #' @param kernel Optional kernel function
 #'
@@ -164,11 +170,13 @@ WarpFamily <- function(name,
 #' @name UncertaintyRule
 #' @export
 UncertaintyRule <- function(mode = c("independent", "cov_provider", "kernel", "none"),
-                            df_rule = c("satterthwaite", "none"),
+                            df_rule = NULL,
                             cov_provider = NULL,
                             kernel = NULL) {
   mode <- match.arg(mode)
-  df_rule <- match.arg(df_rule)
+  if (is.null(df_rule)) df_rule <- if (mode == "cov_provider") "none" else "satterthwaite"
+  allowed <- if (mode == "cov_provider") c("none", "shared") else c("satterthwaite", "none")
+  df_rule <- match.arg(df_rule, allowed)
 
   if (mode == "cov_provider" && is.null(cov_provider)) {
     stop("`cov_provider` must be supplied when mode = 'cov_provider'", call. = FALSE)
@@ -200,7 +208,7 @@ UncertaintyRule <- function(mode = c("independent", "cov_provider", "kernel", "n
 
 .validate_operator <- function(operator) {
   if (is.null(operator)) return(invisible(NULL))
-  if (is.matrix(operator) || is.function(operator)) return(invisible(NULL))
+  if (is.matrix(operator) || inherits(operator, "Matrix") || is.function(operator)) return(invisible(NULL))
   stop("`operator` must be a matrix or function", call. = FALSE)
 }
 

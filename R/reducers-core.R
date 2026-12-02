@@ -72,6 +72,130 @@
   pmax(0, (Q - (k - 1)) / pmax(C, .Machine$double.eps))
 }
 
+# Restricted log likelihood for an intercept-only random-effects model, apart
+# from constants that do not depend on tau2.  It is deliberately scalar: REML
+# is an opt-in path, while the established DL/Wald default remains compiled.
+.meta_re_reml_objective <- function(tau2, y, v) {
+  w <- 1 / (v + tau2)
+  sw <- sum(w)
+  if (!is.finite(sw) || sw <= 0) return(-Inf)
+  mu <- sum(w * y) / sw
+  q <- sum(w * (y - mu)^2)
+  -0.5 * (sum(log(v + tau2)) + log(sw) + q)
+}
+
+.meta_re_tau2_reml <- function(y, v, eps = 1e-12) {
+  v <- pmax(v, eps)
+  # The restricted likelihood tends to -Inf as tau2 tends to infinity.  Grow
+  # a finite bracket from the observed effect/variance scale so unusual units
+  # do not impose an arbitrary heterogeneity ceiling.
+  # Do not seed the bracket from max(v), or the unweighted spread of y: one
+  # very imprecise outlier can be arbitrarily large while the likelihood peak
+  # is near zero.  Inverse-variance weighted spread is on the relevant scale;
+  # adaptive expansion still reaches large tau2 values when the precise
+  # observations require it.
+  w0 <- 1 / v
+  mu0 <- sum(w0 * y) / sum(w0)
+  weighted_spread <- sum(w0 * (y - mu0)^2) / sum(w0)
+  scale <- max(c(weighted_spread, stats::median(v), eps), na.rm = TRUE)
+  upper <- scale
+  fu <- .meta_re_reml_objective(upper, y, v)
+  for (i in seq_len(60L)) {
+    next_upper <- upper * 2
+    fnext <- .meta_re_reml_objective(next_upper, y, v)
+    # A downhill next endpoint only proves the mode lies below it, not below
+    # `upper`; retain it in the final interval before stopping.
+    if (!is.finite(fnext)) break
+    if (fnext <= fu) {
+      upper <- next_upper
+      break
+    }
+    upper <- next_upper
+    fu <- fnext
+  }
+  fit <- stats::optimize(
+    function(tau2) -.meta_re_reml_objective(tau2, y, v),
+    interval = c(0, upper),
+    tol = max(.Machine$double.eps * upper, scale * 1e-10)
+  )
+  # optimize() does not guarantee that an endpoint is returned.  Compare it
+  # explicitly so zero heterogeneity remains exactly zero where warranted.
+  candidates <- c(0, fit$minimum, upper)
+  values <- vapply(candidates, .meta_re_reml_objective, numeric(1), y = y, v = v)
+  candidates[[which.max(values)]]
+}
+
+.meta_re_r_kernel <- function(beta, var, eps, alternative, min_subj,
+                              tau2_method, inference) {
+  n_sample <- ncol(beta)
+  out <- list(
+    beta_g = rep(NA_real_, n_sample), var_g = rep(NA_real_, n_sample),
+    se_g = rep(NA_real_, n_sample), z_g = rep(NA_real_, n_sample),
+    p_g = rep(NA_real_, n_sample), tau2 = rep(NA_real_, n_sample),
+    Q = rep(NA_real_, n_sample), I2 = rep(NA_real_, n_sample)
+  )
+  if (!identical(inference, "wald")) {
+    out$t_g <- rep(NA_real_, n_sample)
+    out$df <- rep(NA_real_, n_sample)
+  }
+  tau2_dl <- if (identical(tau2_method, "DL")) .colwise_tau2_dl(beta, var, eps) else NULL
+  for (b in seq_len(n_sample)) {
+    ok <- is.finite(beta[, b]) & is.finite(var[, b]) & var[, b] > 0
+    k <- sum(ok)
+    # REML has no identifiable heterogeneity component with one observation;
+    # HK also needs its k - 1 residual degrees of freedom even when a caller
+    # has lowered min_subjects for the ordinary DL/Wald reducer.
+    required <- max(min_subj, if (identical(tau2_method, "REML") || !identical(inference, "wald")) 2L else 1L)
+    if (k < required) next
+    y <- beta[ok, b]
+    v <- pmax(var[ok, b], eps)
+    w <- 1 / v
+    mu_fe <- sum(w * y) / sum(w)
+    q_fe <- sum(w * (y - mu_fe)^2)
+    tau2 <- if (identical(tau2_method, "DL")) {
+      tau2_dl[b]
+    } else {
+      .meta_re_tau2_reml(y, v, eps)
+    }
+    w_re <- 1 / (v + tau2)
+    sw_re <- sum(w_re)
+    if (!is.finite(sw_re) || sw_re <= 0) next
+    mu <- sum(w_re * y) / sw_re
+    var_mu <- 1 / sw_re
+    se <- sqrt(var_mu)
+    statistic <- mu / se
+    out$beta_g[b] <- mu
+    out$var_g[b] <- var_mu
+    out$se_g[b] <- se
+    out$tau2[b] <- tau2
+    out$Q[b] <- q_fe
+    out$I2[b] <- if (q_fe > eps) max(0, (q_fe - (k - 1)) / q_fe) else 0
+    if (identical(inference, "wald")) {
+      out$z_g[b] <- statistic
+      out$p_g[b] <- .p_from_z(statistic, alternative)
+    } else {
+      q_re <- sum(w_re * (y - mu)^2)
+      scale <- q_re / (k - 1)
+      if (identical(inference, "modified_HK")) scale <- max(1, scale)
+      se_hk <- sqrt(scale * var_mu)
+      out$var_g[b] <- scale * var_mu
+      out$se_g[b] <- se_hk
+      out$df[b] <- k - 1
+      # An unmodified HK scale can be exactly zero.  The mean remains
+      # estimable.  Match the usual HK boundary convention: zero over zero
+      # is undefined, while a nonzero mean over zero has an infinite statistic.
+      if (is.finite(se_hk) && se_hk >= 0) {
+        tval <- if (se_hk > 0) mu / se_hk else if (identical(mu, 0)) NA_real_ else sign(mu) * Inf
+        out$t_g[b] <- tval
+        out$z_g[b] <- .z_from_t(tval, k - 1)
+        pval <- .p_from_t(tval, k - 1, alternative)
+        out$p_g[b] <- if (is.nan(pval)) NA_real_ else pval
+      }
+    }
+  }
+  out
+}
+
 core_meta_fe_kernel <- function(beta, var, X = NULL, df = NULL, opts = list()) {
   eps <- opts$eps %||% 1e-12
   alt <- opts$alternative %||% "two.sided"
@@ -91,38 +215,18 @@ core_meta_re_dl_kernel <- function(beta, var, X = NULL, df = NULL, opts = list()
   eps <- opts$eps %||% 1e-12
   alt <- opts$alternative %||% "two.sided"
   min_subj <- opts$min_subjects %||% 2L
+  tau2_method <- opts$tau2 %||% "DL"
+  inference <- opts$inference %||% "wald"
   tail <- if (identical(alt, "less")) 1L else if (identical(alt, "greater")) 2L else 0L
   n_eff <- .meta_effective_n(beta, var)
-  if (exists("meta_re_dl_cpp", mode = "function")) { # nocov start
+  if (identical(tau2_method, "DL") && identical(inference, "wald") &&
+      exists("meta_re_dl_cpp", mode = "function")) { # nocov start
     out <- meta_re_dl_cpp(beta, var, min_subj = min_subj, eps = eps, tail = tail)
   } else {
-    tau2 <- .colwise_tau2_dl(beta, var, eps = eps)
-    ok <- is.finite(beta) & is.finite(var) & var > 0
-    beta_ok <- beta
-    beta_ok[!ok] <- NA_real_
-    wstar <- 1 / (pmax(var, eps) + rep(tau2, each = nrow(var)))
-    wstar[!ok] <- NA_real_
-    sws <- colSums(wstar, na.rm = TRUE)
-    wys <- colSums(wstar * beta_ok, na.rm = TRUE)
-    mu <- wys / sws
-    var_mu <- 1 / sws
-    se_mu <- sqrt(var_mu)
-    z_g <- mu / se_mu
-    p_g <- .p_from_z(z_g, alternative = alt)
-    w <- 1 / pmax(var, eps)
-    w[!ok] <- NA_real_
-    mu_fe <- colSums(w * beta_ok, na.rm = TRUE) / colSums(w, na.rm = TRUE)
-    Q <- colSums(w * (beta_ok - rep(mu_fe, each = nrow(beta)))^2, na.rm = TRUE)
-    k <- colSums(ok)
-    I2 <- pmax(0, (Q - (k - 1)) / pmax(Q, .Machine$double.eps))
-    out <- list(beta_g = mu, var_g = var_mu, se_g = se_mu, z_g = z_g, p_g = p_g, tau2 = tau2, Q = Q, I2 = I2)
-    bad <- k < as.integer(min_subj) | !is.finite(sws) | sws <= 0
-    if (any(bad)) {
-      out <- lapply(out, function(x) {
-        x[bad] <- NA_real_
-        x
-      })
-    }
+    out <- .meta_re_r_kernel(
+      beta, var, eps = eps, alternative = alt, min_subj = min_subj,
+      tau2_method = tau2_method, inference = inference
+    )
   } # nocov end
   out$n_eff <- as.numeric(n_eff)
   out
@@ -246,6 +350,9 @@ core_meta_re_reg_dl_kernel <- function(beta,
 
 core_stouffer_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, opts = list(), z) {
   w <- opts[["weights"]] %||% NULL
+  if (!is.null(w) && (!is.numeric(w) || length(w) != nrow(z) || any(!is.finite(w)))) {
+    stop("Stouffer weights must contain one finite number per subject", call. = FALSE)
+  }
   if (exists("stouffer_combine_cpp", mode = "function")) { # nocov start
     return(stouffer_combine_cpp(z, weights = w, min_subj = opts$min_subjects %||% 1L))
   } # nocov end
@@ -464,7 +571,10 @@ core_perm_twosample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
 # probability, computed on the log scale so it stays finite in the far tail.
 .z_from_t <- function(t, df) {
   z <- -stats::qnorm(stats::pt(-abs(t), df, log.p = TRUE), log.p = TRUE) * sign(t)
-  z[!is.finite(t) | !is.finite(df)] <- NA_real_
+  # Preserve an infinite statistic as an infinite normal-equivalent.  This is
+  # relevant at the exact zero-variance HK boundary; NA/NaN inputs remain
+  # undefined rather than being silently turned into evidence.
+  z[is.na(t) | is.nan(t) | !is.finite(df)] <- NA_real_
   z
 }
 
@@ -528,6 +638,11 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_meta_fe_kernel(beta, var, X, df, opts),
     requires = c("beta", "var"),
     provides = c("beta_g", "var_g", "se_g", "z_g", "p_g", "Q", "I2", "n_eff"),
+    options_schema = list(
+      eps = NULL,
+      min_subjects = NULL,
+      alternative = c("two.sided", "less", "greater")
+    ),
     model_contract = list(
       uses_X = FALSE,
       estimands = "intercept",
@@ -547,7 +662,14 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_meta_re_dl_kernel(beta, var, X, df, opts),
     requires = c("beta", "var"),
     provides = c("beta_g", "var_g", "se_g", "z_g", "p_g", "tau2", "Q", "I2", "n_eff"),
-    options_schema = list(tau2 = c("DL")),
+    options_schema = list(
+      tau2 = c("DL", "REML"),
+      inference = c("wald", "HK", "modified_HK"),
+      eps = NULL,
+      min_subjects = NULL,
+      alternative = c("two.sided", "less", "greater")
+    ),
+    optional_provides = c("t_g", "df"),
     model_contract = list(
       uses_X = FALSE,
       estimands = "intercept",
@@ -598,6 +720,7 @@ register_core_reducers <- function() {
     },
     requires = c("beta", "var", "X"),
     provides = c("coef", "se_coef", "z_coef", "p_coef", "Q", "df_res"),
+    options_schema = list(eps = NULL, min_subjects = NULL, X = NULL),
     model_contract = list(
       uses_X = TRUE,
       estimands = "linear",
@@ -619,6 +742,7 @@ register_core_reducers <- function() {
     },
     requires = c("beta", "var", "X"),
     provides = c("coef", "se_coef", "z_coef", "p_coef", "tau2", "Q", "df_res"),
+    options_schema = list(eps = NULL, min_subjects = NULL, X = NULL),
     model_contract = list(
       uses_X = TRUE,
       estimands = "linear",
@@ -638,6 +762,7 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_stouffer_kernel(beta, var, X, df, opts, z = z),
     requires = c("z"),
     provides = c("z_g", "p_g"),
+    options_schema = list(min_subjects = NULL, weights = NULL),
     model_contract = list(
       uses_X = FALSE,
       estimands = "none",
@@ -652,6 +777,7 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_fisher_kernel(beta, var, X, df, opts, p = p),
     requires = c("p"),
     provides = c("p_g", "chi2", "df"),
+    options_schema = list(min_subjects = NULL),
     model_contract = list(
       uses_X = FALSE,
       estimands = "none",
@@ -666,6 +792,7 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_lancaster_kernel(beta, var, X, df, opts, p = p, dfw = opts$dfw),
     requires = c("p"),
     provides = c("p_g", "chi2", "df"),
+    options_schema = list(min_subjects = NULL, dfw = NULL),
     model_contract = list(
       uses_X = FALSE,
       estimands = "none",
@@ -683,7 +810,28 @@ register_core_reducers <- function() {
     provides = c("beta_g", "se_g", "t_g", "df", "p_g", "p_perm", "p_fwer"),
     optional_provides = c("z_g", "n_eff", "tfce", "p_tfce_fwer", "cluster_id", "p_cluster_fwer"),
     uses_space = TRUE,
-    options_schema = list(alternative = c("two.sided", "less", "greater")),
+    options_schema = list(
+      alternative = c("two.sided", "less", "greater"),
+      n_perm = NULL,
+      include_observed = NULL,
+      signs = NULL,
+      seed = NULL,
+      min_subjects = NULL,
+      spatial = NULL,
+      # The spatial helper supplies and validates these defaults. Keeping them
+      # undeclared-as-enums avoids inserting `spatial_stat` before `spatial`,
+      # whose legacy `$` lookup would otherwise partially match it.
+      spatial_stat = NULL,
+      tfce_H = NULL,
+      tfce_E = NULL,
+      tfce_dh = NULL,
+      cluster_threshold = NULL,
+      cluster_p = NULL,
+      cluster_stat = NULL,
+      connectivity = NULL,
+      threads = NULL,
+      space = NULL
+    ),
     model_contract = list(
       uses_X = FALSE,
       estimands = "intercept",
@@ -701,7 +849,15 @@ register_core_reducers <- function() {
     provides = c("beta_g", "se_g", "t_g", "df", "p_g", "p_perm", "p_fwer"),
     options_schema = list(
       alternative = c("two.sided", "less", "greater"),
-      variance = c("welch", "pooled")
+      variance = c("welch", "pooled"),
+      n_perm = NULL,
+      include_observed = NULL,
+      group_mat = NULL,
+      seed = NULL,
+      min_group = NULL,
+      group = NULL,
+      term = NULL,
+      X = NULL
     ),
     model_contract = list(
       uses_X = TRUE,
@@ -718,7 +874,13 @@ register_core_reducers <- function() {
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_ttest_welch_kernel(beta, var, X, df, opts),
     requires = c("beta", "X"),
     provides = c("beta_g", "var_g", "se_g", "t_g", "df", "z_g", "p_g", "n0", "n1"),
-    options_schema = list(alternative = c("two.sided", "less", "greater")),
+    options_schema = list(
+      alternative = c("two.sided", "less", "greater"),
+      min_group = NULL,
+      group = NULL,
+      term = NULL,
+      X = NULL
+    ),
     model_contract = list(
       uses_X = TRUE,
       estimands = "linear",
@@ -751,7 +913,7 @@ register_core_reducers <- function() {
     },
     requires = c("beta", "X"),
     provides = c("coef", "se_coef", "t_coef", "p_coef", "sigma2", "df_res", "n_obs", "cov_tri"),
-    options_schema = list(return_cov = c("none", "tri")),
+    options_schema = list(return_cov = c("none", "tri"), min_subjects = NULL, X = NULL),
     model_contract = list(
       uses_X = TRUE,
       estimands = "linear",

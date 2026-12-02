@@ -153,6 +153,7 @@
   df_res <- rep(NA_real_, n_sample)
 
   eps <- opts$eps %||% 1e-12
+  inference <- opts$inference %||% "wald"
   contributed <- matrix(FALSE, n_subject, n_sample)
   for (b in seq_len(n_sample)) {
     y <- beta[, b]
@@ -168,8 +169,8 @@
     sum_wy <- sum(w[valid] * y[valid])
     if (!is.finite(W) || W <= 0) next
     mu <- sum_wy / W
-    se <- sqrt(1 / W)
-    z <- mu / se
+    se <- fit$se_g[b]
+    z <- fit$z_g[b]
     full_effect[b] <- mu
     full_se[b] <- se
     full_stat[1L, b] <- z
@@ -185,7 +186,18 @@
       if (!is.finite(W_minus) || W_minus <= tolerance$degeneracy) next
       mu_minus <- (sum_wy - w[i] * y[i]) / W_minus
       z_minus <- mu_minus * sqrt(W_minus)
-      pred_var <- v[i] + tau2 + 1 / W_minus
+      var_minus <- 1 / W_minus
+      if (inference != "wald") {
+        df_minus <- coverage[b] - 2L
+        if (df_minus <= 0L || coverage[b] - 1L < (opts$min_subjects %||% 2L)) next
+        keep <- valid
+        keep[i] <- FALSE
+        scale <- sum(w[keep] * (y[keep] - mu_minus)^2) / df_minus
+        if (inference == "modified_HK") scale <- max(1, scale)
+        var_minus <- scale / W_minus
+        z_minus <- .z_from_t(mu_minus / sqrt(var_minus), df_minus)
+      }
+      pred_var <- v[i] + tau2 + var_minus
       if (!is.finite(pred_var) || pred_var <= tolerance$degeneracy) next
       out$expected[i, b] <- mu_minus
       out$predictive_resid[i, b] <- (y[i] - mu_minus) / sqrt(pred_var)
@@ -213,7 +225,7 @@
     "stat:pooled_effect" = drop(full_stat)
   )
   for (field in intersect(
-    c("beta_g", "var_g", "se_g", "z_g", "p_g", "tau2", "Q", "I2", "n_eff"),
+    c("beta_g", "var_g", "se_g", "z_g", "p_g", "t_g", "df", "tau2", "Q", "I2", "n_eff"),
     names(fit)
   )) {
     maps[[field]] <- as.numeric(fit[[field]])

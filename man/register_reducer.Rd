@@ -16,7 +16,8 @@ register_reducer(
   frame_fun = NULL,
   extra_inputs = character(),
   optional_provides = character(),
-  uses_space = FALSE
+  uses_space = FALSE,
+  allow_unknown_options = FALSE
 )
 }
 \arguments{
@@ -28,7 +29,8 @@ register_reducer(
 
 \item{provides}{Character vector of outputs to be written}
 
-\item{options_schema}{Optional schema for options}
+\item{options_schema}{Optional schema for options. Its names declare the
+accepted options; character values additionally enumerate allowed values.}
 
 \item{input_shape}{Reducer execution mode: \code{"contrastwise"} (default) or
 \code{"joint_contrast"} for reducers that consume the full contrast axis jointly}
@@ -62,6 +64,10 @@ kernel returns them, instead of being written as all-\code{NA} assays.}
 \item{uses_space}{Logical; if \code{TRUE} the engine passes the realised sample
 space (e.g. a \code{\link[=space_voxel]{space_voxel()}} with the voxel grid and mask) to the kernel
 as \code{opts$space}, unless the caller supplied one.}
+
+\item{allow_unknown_options}{Logical; whether this reducer explicitly accepts
+option names beyond \code{options_schema}. Use only for
+custom reducers that intentionally interpret an open-ended option list.}
 }
 \value{
 Invisibly, the registered reducer \code{name}.

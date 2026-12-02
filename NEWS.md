@@ -1,5 +1,17 @@
 # fmrigds (development version)
 
+- Spatial maps and alignments use only nonzero coefficients, including for
+  missing input effects and variances. Sparse operators retain sparse storage
+  during execution (#36, #44).
+- Covariance-aware mapping omits df and tail probabilities by default.
+  Supply `df_rule = "shared"` when contributing estimates share a model
+  variance scale and residual df. Both mapping and alignment now reject
+  unsupported uncertainty modes on effect and variance inputs (#43, #45).
+- Reducers validate option names against the selected method (#46).
+  The summary random-effects reducer adds REML and Hartung–Knapp inference,
+  with an optional lower bound of one on the Hartung–Knapp variance scale.
+  DL estimation and Wald inference remain the defaults (#47).
+
 - `perm:onesample` gains whole-brain spatial inference from subject-level
   sign flips: `options = list(spatial = c("tfce", "cluster"))` on a voxel
   space adds TFCE and cluster-mass (or extent) family-wise p-values. One sign

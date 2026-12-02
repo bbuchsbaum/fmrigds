@@ -35,10 +35,25 @@ unweighted and evidence-combining reducers (e.g. \code{"ols:voxelwise"},
 
 \item{by}{Grouping variable (e.g., \code{"contrast"})}
 
-\item{options}{Additional reducer options. Common examples include
-\code{tau2 = NULL}, \code{custom_weights}, or for restricted LMM reducers
-\code{list(fit = "REML", theta_mode = "pooled")} plus
-\code{list(slope = "time", covariance = "diag")} for \code{"lmm:ri_slope1"}.
+\item{options}{Named list of options for the selected reducer. For example,
+\code{list(tau2 = "REML", inference = "HK")} requests small-sample inference
+with the summary random-effects reducer. See \code{\link[=register_reducer]{register_reducer()}} for
+declaring options in custom reducers.
+
+Random-effects summary inference (\code{"random"}/\code{"meta:re"}):
+\itemize{
+\item \code{tau2 = "DL"} (the default) uses DerSimonian--Laird; \code{tau2 = "REML"}
+uses an intercept-only restricted-likelihood estimate separately at each
+sample and contrast.
+\item \code{inference = "wald"} (the default) reports normal-tail inference.
+\code{"HK"} uses the Hartung--Knapp variance scale and a t reference with
+\code{n_eff - 1} degrees of freedom; \code{"modified_HK"} applies the same t
+inference but never permits the variance scale below one. Estimation and
+inference are deliberately independent, so each inference choice can be
+paired with either \code{tau2} estimator.
+\item Defaults retain the compiled DL/Wald implementation. REML or either
+small-sample option uses the R implementation.
+}
 
 Note: Current grouping is per-contrast. Values other than "contrast" are
 not interpreted yet; future versions may extend grouping to other
@@ -204,8 +219,11 @@ realised GDS, retrievable with \code{\link[=assays]{assays()}}/\code{\link[=assa
 (see \link{reducer-ols-voxelwise}).
 \item \code{"fixed"}/\code{"meta:fe"} and \code{"random"}/\code{"meta:re"}: \code{beta_g}, \code{var_g},
 \code{se_g}, \code{z_g}, \code{p_g}, \code{Q}, \code{I2}, \code{n_eff} (random-effects also adds
-\code{tau2}). \code{n_eff} is the number of finite subject-level inputs used for
-each sample and contrast.
+\code{tau2}). With random-effects \code{inference = "HK"} or \code{"modified_HK"},
+\code{t_g} and \code{df} are also emitted; \code{se_g}/\code{var_g} include the selected
+Hartung--Knapp scale and \code{z_g} is the signed normal equivalent of \code{t_g}.
+\code{n_eff} is the number of finite subject-level inputs used for each sample
+and contrast.
 \item \code{"meta:fe_reg"}/\code{"meta:re_reg"}: per-term \verb{coef:<term>},
 \verb{se_coef:<term>}, normal-approximation \verb{z_coef:<term>} and
 \verb{p_coef:<term>}, plus \code{Q}, \code{df_res} (random-effects also adds \code{tau2}).

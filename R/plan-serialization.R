@@ -3,8 +3,8 @@
 #' Save a plan to JSON
 #'
 #' Writes the plan's source binding, metadata, and operation nodes to a JSON
-#' file. Matrices (including `Matrix` objects) are stored as numeric data with
-#' their dimensions; map families and `map_linear` objects are stored as ASCII
+#' file. Dense matrices are stored as numeric data with
+#' their dimensions. Sparse operators, map families and `map_linear` objects are stored as ASCII
 #' R serializations (the same encoding used for alignments in GDS HDF5 stores).
 #' Function-valued components that cannot be represented faithfully, such as a
 #' custom [MaskPolicy()] function or a covariance provider, cause an error at
@@ -43,7 +43,7 @@ save_plan <- function(plan, file) {
 #' Load a plan from JSON
 #'
 #' @section Security:
-#' Map families and `map_linear` operators are restored with
+#' Sparse operators, map families and `map_linear` objects are restored with
 #' [base::unserialize()], which can execute arbitrary code embedded in a
 #' crafted file. Only call `load_plan()` on files you created or otherwise
 #' trust.
@@ -143,9 +143,9 @@ load_plan <- function(file) {
     return(finish(node))
   }
   if (op == "map") {
-    if (is.matrix(node$map) || inherits(node$map, "Matrix")) {
+    if (is.matrix(node$map) || inherits(node$map, "denseMatrix")) {
       node$map <- list(matrix = .matrix_to_json(node$map))
-    } else if (inherits(node$map, "gds_map")) {
+    } else if (inherits(node$map, "gds_map") || inherits(node$map, "sparseMatrix")) {
       node$map <- list(serialized = .serialize_map_family_lines(node$map))
     } else {
       stop("save_plan() cannot serialize map of class ", paste(class(node$map), collapse = "/"), call. = FALSE)
@@ -247,7 +247,7 @@ load_plan <- function(file) {
   if (is.null(x)) return(UncertaintyRule("independent"))
   UncertaintyRule(
     mode = x$mode %||% "independent",
-    df_rule = x$df_rule %||% "satterthwaite"
+    df_rule = x$df_rule
   )
 }
 

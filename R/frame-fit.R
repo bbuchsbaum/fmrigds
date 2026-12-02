@@ -435,9 +435,7 @@ group_plan <- function(
       space_digest = fmridataset::space_digest(fmridataset::space(frame)),
       block_size = width,
       memory_budget = memory_budget,
-      options = validate_reducer_options(
-        reducer$options_schema %||% list(), options
-      ),
+      options = .validate_registered_reducer_options(reducer, options),
       execution_design = list(X = X, groups = groups),
       estimate_source_fingerprint = .frame_plan_assay_fingerprint(frame, estimate),
       variance_source_fingerprint = .frame_plan_assay_fingerprint(frame, variance),

@@ -271,6 +271,10 @@ test_that("validate_reducer_options accepts vector values and rejects invalid on
   schema <- list(alternative = c("two.sided", "less", "greater"))
   expect_equal(vo(schema, list(alternative = c("less", "greater")))$alternative, c("less", "greater"))
   expect_error(vo(schema, list(alternative = c("less", "bad"))), "Invalid option 'alternative'")
+  expect_error(
+    vo(schema, structure(list("less", "greater"), names = c("alternative", "alternative"))),
+    "unique option names"
+  )
 })
 
 test_that("meta_fe_reg_cpp Q skips subjects with non-finite design rows", {

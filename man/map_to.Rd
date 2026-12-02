@@ -17,9 +17,11 @@ map_to(
 
 \item{target_space}{Target space descriptor or identifier}
 
-\item{map}{Mapping object (\code{map_linear} or matrix)}
+\item{map}{Mapping object (\code{map_linear}, base matrix or Matrix object)}
 
-\item{uncertainty}{\code{\link{UncertaintyRule}} instance controlling variance propagation}
+\item{uncertainty}{\code{\link{UncertaintyRule}} instance controlling variance propagation.
+Defaults to the rule stored in a \code{map_linear} object, or independent inputs
+when a matrix is supplied.}
 
 \item{combine}{Optional evidence combiner when effect scale absent}
 }

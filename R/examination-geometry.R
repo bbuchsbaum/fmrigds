@@ -174,9 +174,8 @@
                                                control) {
   reducer <- model_context$reducer
   arrays <- .ensure_required_arrays(arrays, reducer$requires %||% character())
-  opts <- validate_reducer_options(
-    reducer$options_schema %||% list(),
-    model_context$options %||% list()
+  opts <- .validate_registered_reducer_options(
+    reducer, model_context$options %||% list()
   )
   split <- .examination_feature_split(
     block$sample_label,

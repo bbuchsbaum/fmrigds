@@ -87,3 +87,23 @@ test_that("selected exact random-effects meta-regression re-estimates tau2", {
   )
   expect_equal(drop(exact$tau2_deleted[1, ]), deleted$tau2, tolerance = 1e-12)
 })
+
+test_that("fixed-tau deletion diagnostics honor the selected HK inference", {
+  skip_if_not_installed("metafor")
+  beta <- matrix(c(-1, 0.3, 1.1, 2.8, 1.4, 0.2))
+  var <- matrix(c(0.1, 0.5, 0.2, 0.8, 0.3, 0.1))
+  for (inference in c("HK", "modified_HK")) {
+    opts <- list(tau2 = "REML", inference = inference)
+    fit <- core_meta_re_dl_kernel(beta, var, opts = opts)
+    diag <- .diagnose_meta_re_block(fit, beta, var, NULL, NULL, opts,
+                                    examination_control()$tolerance)
+    expect_equal(as.numeric(diag$full_se), fit$se_g)
+    expect_equal(as.numeric(diag$full_stat), fit$z_g)
+    for (i in seq_len(nrow(beta))) {
+      ref <- metafor::rma.uni(beta[-i], var[-i], tau2 = fit$tau2,
+                              test = if (inference == "HK") "knha" else "adhoc")
+      z <- sign(ref$zval) * qnorm(ref$pval / 2, lower.tail = FALSE)
+      expect_equal(diag$deleted_stat[i, 1, 1], z)
+    }
+  }
+})

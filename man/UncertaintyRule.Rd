@@ -6,15 +6,21 @@
 \usage{
 UncertaintyRule(
   mode = c("independent", "cov_provider", "kernel", "none"),
-  df_rule = c("satterthwaite", "none"),
+  df_rule = NULL,
   cov_provider = NULL,
   kernel = NULL
 )
 }
 \arguments{
-\item{mode}{One of "independent", "cov_provider", "kernel", "none"}
+\item{mode}{Effect and variance mapping supports "independent" and "cov_provider".
+"none" can describe a statistics-only combiner. Effect-scale mapping and
+alignment reject "none" and the reserved "kernel" mode.}
 
-\item{df_rule}{Degrees of freedom aggregation rule}
+\item{df_rule}{Independent inputs default to "satterthwaite". For independent
+inputs, "none" carries forward constant source df. With a covariance
+provider, the default "none" omits df and tail probabilities. Use "shared"
+only when the inputs have a common model variance scale and residual df
+among contributors to each target within each subject and contrast.}
 
 \item{cov_provider}{Optional covariance provider function}
 

@@ -18,8 +18,8 @@ and can be restored with \code{\link[=load_plan]{load_plan()}}.
 }
 \description{
 Writes the plan's source binding, metadata, and operation nodes to a JSON
-file. Matrices (including \code{Matrix} objects) are stored as numeric data with
-their dimensions; map families and \code{map_linear} objects are stored as ASCII
+file. Dense matrices are stored as numeric data with
+their dimensions. Sparse operators, map families and \code{map_linear} objects are stored as ASCII
 R serializations (the same encoding used for alignments in GDS HDF5 stores).
 Function-valued components that cannot be represented faithfully, such as a
 custom \code{\link[=MaskPolicy]{MaskPolicy()}} function or a covariance provider, cause an error at
