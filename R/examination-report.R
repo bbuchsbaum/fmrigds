@@ -29,7 +29,7 @@
       names(source)[which.max(source)]
     return(paste0(
       "No absolute review criterion met. ",
-      gsub("_", " ", component, fixed = TRUE),
+      sub("^(.)", "\\U\\1", gsub("_", " ", component, fixed = TRUE), perl = TRUE),
       " provided this subject's highest relative ordering, but the absolute discrepancy was modest."
     ))
   }

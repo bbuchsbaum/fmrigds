@@ -28,12 +28,18 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE
 )
+options(width = 72)
 library(fmrigds)
 set.seed(1)
 ```
@@ -93,11 +99,12 @@ sample_slope <- c(ROI_1 = 0.45, ROI_2 = 0.70)
 sample_slope_scale <- c(ROI_1 = 0.5, ROI_2 = 2.0)
 
 rm_df$time <- time[match(rm_df$contrast, visits)]
+slope_i <- sample_slope[rm_df$sample] +
+  sample_slope_scale[rm_df$sample] * subject_slope[rm_df$subject]
 rm_signal <- 0.9 +
   sample_shift[rm_df$sample] +
   subject_intercept[rm_df$subject] +
-  (sample_slope[rm_df$sample] +
-     sample_slope_scale[rm_df$sample] * subject_slope[rm_df$subject]) * rm_df$time
+  slope_i * rm_df$time
 rm_df$beta <- rm_signal + rnorm(nrow(rm_df), sd = 0.06)
 
 knitr::kable(head(rm_df), row.names = FALSE)
@@ -222,14 +229,11 @@ lmm_summary <- data.frame(
   stringsAsFactors = FALSE
 )
 
-lmm_summary_display <- transform(
-  lmm_summary,
-  intercept = round(intercept, 3),
-  time = round(time, 3),
-  vc_intercept = round(vc_intercept, 3),
-  vc_slope = round(vc_slope, 3),
-  lambda_slope = round(lambda_slope, 3)
-)
+# Three significant digits, so a small variance is not shown as 0.000.
+lmm_summary_display <- lmm_summary
+num_cols <- vapply(lmm_summary_display, is.numeric, logical(1))
+lmm_summary_display[num_cols] <- lapply(lmm_summary_display[num_cols],
+                                        formatC, digits = 3, format = "fg", flag = "#")
 
 stopifnot(
   identical(subjects(g_rm), "meta"),
@@ -245,7 +249,11 @@ the model level. A compact summary is usually easier to read than printing
 individual assay arrays:
 
 ```{r inspect-summary}
-knitr::kable(lmm_summary_display, row.names = FALSE)
+knitr::kable(
+  lmm_summary_display, row.names = FALSE, align = "lrrrrr",
+  col.names = c("ROI", "Intercept", "Time slope", "Intercept var.",
+                "Slope var.", "Slope ratio λ")
+)
 ```
 
 Fixed-effect outputs still follow the same naming convention as the regression
@@ -311,7 +319,8 @@ input contract:
 
 ```{r first-level-variance-contract}
 rm_df_with_var <- rm_df
-rm_df_with_var$var <- rep(c(1e-6, 100), length.out = nrow(rm_df_with_var))
+rm_df_with_var$var <- rep(c(1e-6, 100),
+                          length.out = nrow(rm_df_with_var))
 
 g_var_probe <- gds(rm_df_with_var, contrast_data_cols = "time") |>
   reduce(
@@ -326,18 +335,24 @@ g_var_probe <- gds(rm_df_with_var, contrast_data_cols = "time") |>
   ) |>
   compute()
 
+max_change <- function(name) {
+  max(abs(assay(g_var_probe, name) - assay(g_rm, name)))
+}
 variance_probe <- data.frame(
-  output = c("time coefficient", "time standard error", "slope variance ratio"),
+  output = c("time coefficient", "time standard error",
+             "slope variance ratio"),
   largest_absolute_change = c(
-    max(abs(assay(g_var_probe, "coef:time") - assay(g_rm, "coef:time"))),
-    max(abs(assay(g_var_probe, "se_coef:time") - assay(g_rm, "se_coef:time"))),
-    max(abs(assay(g_var_probe, "lambda_slope") - assay(g_rm, "lambda_slope")))
+    max_change("coef:time"),
+    max_change("se_coef:time"),
+    max_change("lambda_slope")
   )
 )
 
 knitr::kable(
-  transform(variance_probe, largest_absolute_change = signif(largest_absolute_change, 3)),
-  row.names = FALSE
+  transform(variance_probe,
+            largest_absolute_change = signif(largest_absolute_change, 3)),
+  row.names = FALSE,
+  col.names = c("Output", "Largest absolute change")
 )
 ```
 
@@ -397,7 +412,8 @@ rm_df_knownvar$beta <- rm_signal +
   rnorm(nrow(rm_df_knownvar), sd = sqrt(rm_df_knownvar$var)) +
   rnorm(nrow(rm_df_knownvar), sd = sqrt(true_extra_residual_var))
 
-g_knownvar_unweighted <- gds(rm_df_knownvar, contrast_data_cols = "time") |>
+g_knownvar_unweighted <-
+  gds(rm_df_knownvar, contrast_data_cols = "time") |>
   reduce(
     method = "lmm:ri_slope1",
     formula = ~ time,
@@ -422,17 +438,27 @@ g_knownvar <- gds(rm_df_knownvar, contrast_data_cols = "time") |>
   ) |>
   compute()
 
+uw <- g_knownvar_unweighted
+kv <- g_knownvar
 knownvar_compare <- data.frame(
-  sample = sample_labels(g_knownvar),
-  unweighted_time = as.numeric(assay(g_knownvar_unweighted, "coef:time")),
-  knownvar_time = as.numeric(assay(g_knownvar, "coef:time")),
-  unweighted_se = as.numeric(assay(g_knownvar_unweighted, "se_coef:time")),
-  knownvar_se = as.numeric(assay(g_knownvar, "se_coef:time")),
-  mean_sampling_var = as.numeric(assay(g_knownvar, "sampling_var_mean")),
-  fitted_extra_residual_var = as.numeric(assay(g_knownvar, "vc_resid"))
+  sample = sample_labels(kv),
+  unweighted_time = as.numeric(assay(uw, "coef:time")),
+  knownvar_time = as.numeric(assay(kv, "coef:time")),
+  unweighted_se = as.numeric(assay(uw, "se_coef:time")),
+  knownvar_se = as.numeric(assay(kv, "se_coef:time")),
+  mean_sampling_var = as.numeric(assay(kv, "sampling_var_mean")),
+  fitted_extra_residual_var = as.numeric(assay(kv, "vc_resid"))
 )
 
-knitr::kable(knownvar_compare, digits = 4, row.names = FALSE)
+# One row per quantity, one column per ROI.
+kv_table <- t(as.matrix(knownvar_compare[-1]))
+colnames(kv_table) <- knownvar_compare$sample
+rownames(kv_table) <- c(
+  "Time slope, unweighted", "Time slope, known variance",
+  "SE of slope, unweighted", "SE of slope, known variance",
+  "Mean sampling variance", "Fitted extra residual variance"
+)
+knitr::kable(kv_table, digits = 4)
 ```
 
 ```{r known-variance-fit-check, include = FALSE}
@@ -445,7 +471,8 @@ stopifnot(
 
 Both fits use exactly the same effect estimates. Their coefficients and
 standard errors differ because the known-variance fit recognizes that some
-observations are measured less precisely. `fitted_extra_residual_var` estimates
+observations are measured less precisely. The fitted extra residual variance
+(the `vc_resid` assay) estimates
 the simulated 0.0064 component; with a data set this small it need not recover
 that value exactly. A near-zero estimate in real data can mean either that the
 reported sampling variances explain the remaining observation-level variation
@@ -544,19 +571,35 @@ theta_compare <- data.frame(
   voxelwise_se_time = as.numeric(assay(g_rm, "se_coef:time")),
   stringsAsFactors = FALSE
 )
+```
 
+```{r pooled-vs-voxelwise-table, echo = FALSE}
+# One row per quantity and ROI; pooled and voxelwise side by side.
+quantities <- c(lambda_slope = "Slope ratio λ", vc_slope = "Slope variance",
+                se_time = "SE of time slope")
+theta_table <- do.call(rbind, lapply(names(quantities), function(q) {
+  data.frame(
+    quantity = quantities[[q]],
+    ROI = theta_compare$sample,
+    pooled = theta_compare[[paste0("pooled_", q)]],
+    voxelwise = theta_compare[[paste0("voxelwise_", q)]]
+  )
+}))
+show_num <- function(x) formatC(x, digits = 3, format = "fg", flag = "#")
+theta_table$quantity[duplicated(theta_table$quantity)] <- ""
 knitr::kable(
-  theta_compare,
-  digits = 3,
-  row.names = FALSE
+  transform(theta_table, pooled = show_num(pooled),
+            voxelwise = show_num(voxelwise)),
+  row.names = FALSE, align = "llrr",
+  col.names = c("Quantity", "ROI", "Pooled", "Voxelwise")
 )
 ```
 
-The pooled λ is identical across rows by construction. The absolute pooled
+The pooled λ is identical across ROIs by construction. The absolute pooled
 slope variance need not be identical because it is the shared λ multiplied by
-each ROI's residual variance. Differences between the final two columns show
-the inferential consequence of the choice: the fitted covariance changes the
-GLS standard error, not merely a diagnostic variance map. With only six
+each ROI's residual variance. Differences between the pooled and voxelwise
+standard errors show the inferential consequence of the choice: the fitted
+covariance changes the GLS standard error, not merely a diagnostic variance map. With only six
 subjects, the voxelwise covariance estimates in this toy example should be read
 as a sensitivity demonstration, not as trustworthy ROI-specific biology.
 
@@ -625,14 +668,28 @@ bench_times <- data.frame(
 
 stopifnot(
   length(unique(as.numeric(assay(g_pooled, "lambda_slope")))) == 1L,
-  all(is.finite(as.numeric(assay(g_rm, "lambda_slope")))),
-  bench_times$elapsed[1] < bench_times$elapsed[2]
+  all(is.finite(as.numeric(assay(g_rm, "lambda_slope"))))
 )
 ```
 
-```{r pooled-vs-voxelwise-timing}
-knitr::kable(transform(bench_times, elapsed = round(elapsed, 3)), row.names = FALSE)
+```{r pooled-vs-voxelwise-timing, include = FALSE}
+speedup <- bench_times$elapsed[2] / bench_times$elapsed[1]
+# Timings are machine-dependent and never fail the build.
+# The pooled fit takes milliseconds, near timer resolution, so report only
+# the order of magnitude; a zero pooled time (infinite ratio) means "fast".
+speed_phrase <- if (!is.finite(speedup) || speedup >= 5) {
+  "roughly an order of magnitude faster than"
+} else if (speedup > 1.2) {
+  "faster than"
+} else {
+  "not clearly faster than"
+}
 ```
+
+Pooling also needs less optimization. In a hidden benchmark with 24 ROIs and
+10 subjects (see the vignette source), pooled fitting was `r speed_phrase`
+voxelwise fitting on the machine that built this page. Timings
+depend on the machine and the number of samples.
 
 Runtime is a practical reason to pool, but not a statistical justification.
 For a real analysis, start from the covariance assumption you can defend and
@@ -671,7 +728,7 @@ knitr::kable(
     time = round(as.numeric(assay(g_attached, "coef:time")), 3),
     stringsAsFactors = FALSE
   ),
-  row.names = FALSE
+  row.names = FALSE, col.names = c("ROI", "Time slope")
 )
 ```
 
@@ -702,7 +759,8 @@ knitr::kable(
     lambda = round(as.numeric(assay(g_ri, "lambda")), 3),
     stringsAsFactors = FALSE
   ),
-  row.names = FALSE
+  row.names = FALSE,
+  col.names = c("ROI", "Time slope", "Intercept ratio λ")
 )
 ```
 
