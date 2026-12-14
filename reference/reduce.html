@@ -84,11 +84,22 @@ unweighted and evidence-combining reducers (e.g. <code>"ols:voxelwise"</code>,
 
 
 <dt id="arg-options">options<a class="anchor" aria-label="anchor" href="#arg-options"></a></dt>
-<dd><p>Additional reducer options. Common examples include
-<code>tau2 = NULL</code>, <code>custom_weights</code>, or for restricted LMM reducers
-<code>list(fit = "REML", theta_mode = "pooled")</code> plus
-<code>list(slope = "time", covariance = "diag")</code> for <code>"lmm:ri_slope1"</code>.</p>
-<p>Note: Current grouping is per-contrast. Values other than "contrast" are
+<dd><p>Named list of options for the selected reducer. For example,
+<code>list(tau2 = "REML", inference = "HK")</code> requests small-sample inference
+with the summary random-effects reducer. See <code><a href="register_reducer.html">register_reducer()</a></code> for
+declaring options in custom reducers.</p>
+<p>Random-effects summary inference (<code>"random"</code>/<code>"meta:re"</code>):</p><ul><li><p><code>tau2 = "DL"</code> (the default) uses DerSimonian–Laird; <code>tau2 = "REML"</code>
+uses an intercept-only restricted-likelihood estimate separately at each
+sample and contrast.</p></li>
+<li><p><code>inference = "wald"</code> (the default) reports normal-tail inference.
+<code>"HK"</code> uses the Hartung–Knapp variance scale and a t reference with
+<code>n_eff - 1</code> degrees of freedom; <code>"modified_HK"</code> applies the same t
+inference but never permits the variance scale below one. Estimation and
+inference are deliberately independent, so each inference choice can be
+paired with either <code>tau2</code> estimator.</p></li>
+<li><p>Defaults retain the compiled DL/Wald implementation. REML or either
+small-sample option uses the R implementation.</p></li>
+</ul><p>Note: Current grouping is per-contrast. Values other than "contrast" are
 not interpreted yet; future versions may extend grouping to other
 factors in <code>row_data</code>/<code>col_data</code>.</p>
 <p>Restricted repeated-measures LMM contract:</p><ul><li><p><code>"lmm:ri"</code> fits a Gaussian random-intercept model.</p></li>
@@ -102,14 +113,66 @@ known-variance methods currently require <code>"voxelwise"</code>.</p></li>
 <li><p>The supported family is intentionally narrow: one grouping factor only,
 Gaussian responses only, and no general random-effects formula grammar.</p></li>
 </ul><p>Permutation reducer contract:</p><ul><li><p><code>"perm:onesample"</code> performs an unweighted one-sample sign-flip t test
-for each sample and contrast.</p></li>
+for each sample and contrast. It does not accept subject weights: omit
+<code>weights</code> or pass <code>weights = "equal"</code>; an explicit <code>"1/var"</code>, <code>"n_eff"</code> or
+<code>"custom"</code> is refused rather than silently ignored (#21).</p></li>
 <li><p><code>"perm:twosample"</code> performs an unweighted two-sample label-permutation
 t test. It can infer the tested two-level group column from <code>formula</code>
 and <code>col_data</code>, or use <code>options$group</code> directly.</p></li>
 <li><p>Common options include <code>n_perm</code>, <code>seed</code>, <code>alternative</code>, and for
 <code>"perm:twosample"</code> <code>variance = "welch"</code> or <code>"pooled"</code>.</p></li>
 <li><p>Outputs include <code>t_g</code>, parametric <code>p_g</code>, permutation <code>p_perm</code>, and
-max-|t| family-wise <code>p_fwer</code>.</p></li>
+max-statistic family-wise <code>p_fwer</code>. The maximum is taken in the direction
+of <code>alternative</code> (max t for <code>"greater"</code>, max -t for <code>"less"</code>, max |t| for
+<code>"two.sided"</code>), so <code>p_fwer &gt;= p_perm</code> always holds (#22).</p></li>
+</ul><p>Spatial (TFCE and cluster) inference with <code>"perm:onesample"</code>:</p><ul><li><p>On a voxel space (<code><a href="space_voxel.html">space_voxel()</a></code>), <code>options$spatial = "tfce"</code>,
+<code>"cluster"</code> or <code>c("tfce", "cluster")</code> adds whole-brain family-wise
+inference from the same subject-level sign flips. Every null
+distribution (max-T, max-TFCE, largest cluster mass and extent) comes from
+one sign matrix in one pass, so the corrected maps are mutually
+consistent. Each sign flip multiplies a whole subject map by +1 or -1,
+preserving its spatial correlation (unlike voxel-wise sign flipping).</p></li>
+<li><p>The spatial statistic is the z-equivalent of each voxel's t
+(<code>options$spatial_stat = "z"</code>, the default; same one-tail probability
+with df = n - 1, so voxels with different subject counts are on one
+scale) or the t statistic itself (<code>"t"</code>, as in FSL randomise).</p></li>
+<li><p>TFCE: <code>tfce_H</code> (default 2), <code>tfce_E</code> (0.5) and <code>tfce_dh</code> (0.1); the
+integral is evaluated at heights <code>dh, 2 dh, ...</code> up to the map maximum,
+exactly as in <code><a href="https://bbuchsbaum.github.io/neurothresh/reference/tfce_transform.html" class="external-link">neurothresh::tfce_transform()</a></code>.</p></li>
+<li><p>Clusters: the cluster-forming threshold is <code>options$cluster_threshold</code> on
+the scale of the spatial statistic, or <code>options$cluster_p</code> (default
+0.001), a one-tailed p converted with that scale (<code>qnorm</code> for z, <code>qt</code> with
+df = n_subjects - 1 for t). Clusters are tested by excess mass, the sum of
+<code>stat - threshold</code> over the cluster (<code>cluster_stat = "mass"</code>, default),
+or by extent (<code>"extent"</code>).</p></li>
+<li><p><code>options$connectivity</code> is 6 (default), 18 or 26 (26 is FSL's choice).</p></li>
+<li><p>Tails: <code>"greater"</code> uses positive clusters/TFCE, <code>"less"</code> negative ones,
+<code>"two.sided"</code> both; the two-sided null takes each permutation's maximum
+over both tails.</p></li>
+<li><p>Missing data: subjects with non-finite values are dropped voxel by voxel.
+A voxel with fewer than <code>options$min_subjects</code> (default 2) finite
+subjects, or zero variance, has no statistic: it is excluded from the
+mask for TFCE and clustering (it never exceeds a threshold and does not
+connect its neighbours), and its spatial assays are <code>NA</code>.</p></li>
+<li><p>p-values are <code>(1 + #{null &gt;= observed}) / (1 + n_null)</code>; the observed
+(all +1) sign vector is never part of the null. With generated signs,
+<code>n_perm</code> null flips are drawn; a user-supplied <code>options$signs</code> whose first
+row is all +1 has that row excluded.</p></li>
+<li><p><code>options$threads</code> sets the OpenMP team for this call (default: the
+package setting, see <code>options(fmrigds.threads)</code> / <code>FMRIGDS_THREADS</code> /
+<code>OMP_NUM_THREADS</code>). Results do not depend on the thread count.</p></li>
+<li><p>Extra assays: <code>z_g</code> (z-equivalent of <code>t_g</code>), <code>n_eff</code> (finite subjects),
+and with <code>"tfce"</code> <code>tfce</code> (TFCE score in the tested tail, signed like
+<code>t_g</code>) and <code>p_tfce_fwer</code>; with <code>"cluster"</code> <code>cluster_id</code> (0 outside
+clusters; clusters numbered by decreasing mass) and <code>p_cluster_fwer</code>
+(the cluster's FWER p, 1 outside clusters). All export with
+<code><a href="write_nifti_assays.html">write_nifti_assays()</a></code>.</p></li>
+<li><p>The attachment <code>metadata(x)$attachments[["reduce/perm:onesample/contrast=&lt;c&gt;"]]</code>
+holds the null maxima (<code>null$max_t</code>, <code>null$tfce</code>, <code>null$cluster_mass</code>,
+<code>null$cluster_extent</code>), the settings, and a cluster table with columns
+<code>cluster_id</code>, <code>sign</code>, <code>size</code>, <code>mass</code>, <code>p_fwer_mass</code>, <code>p_fwer_extent</code>,
+<code>peak_stat</code>, <code>peak_t</code>, <code>peak_sample</code>, grid indices <code>peak_i/j/k</code> and
+world coordinates <code>peak_x/y/z</code> (from the space affine).</p></li>
 </ul><p>Welch two-sample t test (<code>"ttest:welch"</code>):</p><ul><li><p>Unweighted, per sample and contrast, identical to
 <code>stats::t.test(y[g == 2], y[g == 1], var.equal = FALSE)</code> where <code>g</code> is the
 two-level group: the effect is second level minus first level. The group
@@ -181,8 +244,11 @@ realised GDS, retrievable with <code><a href="assays.html">assays()</a></code>/<
 (see <a href="reducer-ols-voxelwise.html">reducer-ols-voxelwise</a>).</p></li>
 <li><p><code>"fixed"</code>/<code>"meta:fe"</code> and <code>"random"</code>/<code>"meta:re"</code>: <code>beta_g</code>, <code>var_g</code>,
 <code>se_g</code>, <code>z_g</code>, <code>p_g</code>, <code>Q</code>, <code>I2</code>, <code>n_eff</code> (random-effects also adds
-<code>tau2</code>). <code>n_eff</code> is the number of finite subject-level inputs used for
-each sample and contrast.</p></li>
+<code>tau2</code>). With random-effects <code>inference = "HK"</code> or <code>"modified_HK"</code>,
+<code>t_g</code> and <code>df</code> are also emitted; <code>se_g</code>/<code>var_g</code> include the selected
+Hartung–Knapp scale and <code>z_g</code> is the signed normal equivalent of <code>t_g</code>.
+<code>n_eff</code> is the number of finite subject-level inputs used for each sample
+and contrast.</p></li>
 <li><p><code>"meta:fe_reg"</code>/<code>"meta:re_reg"</code>: per-term <code>coef:&lt;term&gt;</code>,
 <code>se_coef:&lt;term&gt;</code>, normal-approximation <code>z_coef:&lt;term&gt;</code> and
 <code>p_coef:&lt;term&gt;</code>, plus <code>Q</code>, <code>df_res</code> (random-effects also adds <code>tau2</code>).
@@ -194,7 +260,9 @@ non-finite effects/design values or non-finite, nonpositive variances.</p></li>
 <li><p><code>"fisher"</code>/<code>"combine:fisher"</code> and <code>"combine:lancaster"</code>: <code>chi2</code>, <code>df</code>,
 <code>p_g</code>.</p></li>
 <li><p><code>"perm:onesample"</code>/<code>"perm:twosample"</code>: <code>beta_g</code>, <code>se_g</code>, <code>t_g</code>, <code>df</code>,
-<code>p_g</code>, <code>p_perm</code>, <code>p_fwer</code>.</p></li>
+<code>p_g</code>, <code>p_perm</code>, <code>p_fwer</code>; with <code>options$spatial</code>, <code>"perm:onesample"</code>
+adds <code>z_g</code>, <code>n_eff</code>, <code>tfce</code>, <code>p_tfce_fwer</code>, <code>cluster_id</code> and
+<code>p_cluster_fwer</code> (see above).</p></li>
 <li><p><code>"ttest:welch"</code>: <code>beta_g</code> (mean difference), <code>var_g</code>, <code>se_g</code>, <code>t_g</code>,
 Welch–Satterthwaite <code>df</code>, <code>p_g</code>, the normal-equivalent <code>z_g</code> (same
 p-value as <code>t_g</code>), and per-group finite counts <code>n0</code>, <code>n1</code>; <code>z</code>/<code>p</code> mirror

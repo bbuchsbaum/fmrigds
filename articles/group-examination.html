@@ -150,16 +150,29 @@ threshold in <code><a href="../reference/examination_control.html">examination_c
 <div class="section level2">
 <h2 id="how-do-you-read-the-action-plane">How do you read the action plane?<a class="anchor" aria-label="anchor" href="#how-do-you-read-the-action-plane"></a>
 </h2>
-<p>The default plot keeps surprise and influence on separate axes. The
-dashed lines show the configured absolute review gates. Point opacity
-records the split-feature stability estimate. Only subjects that meet a
-gate receive a label; all subjects remain in the result.</p>
+<p>The default plot keeps surprise and influence on separate axes, with
+one panel per contrast on shared scales. The dashed lines show the
+configured absolute review gates, named where they meet the panel edge.
+A filled point marks a subject under review. It is labelled with the
+source of that status (surprise, influence, or data validity) in the
+panels that show the reason, so a subject flagged for surprise in one
+contrast is filled but unlabelled in the other. The most influential
+subject is also labelled, in grey. All subjects remain in the result. In
+your session each <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> call also draws a title and a
+provenance footnote; the figures on this page omit both, and their
+captions carry the footnote’s content.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">exam</span>, group_by <span class="op">=</span> <span class="st">"site"</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
-<img src="group-examination_files/figure-html/action-plane-1.png" class="r-plt" alt="The action plane separates model surprise from influence on the patient-control estimand." width="768"><p class="caption">
-The action plane separates model surprise from influence on the
-patient-control estimand.
+<img src="group-examination_files/figure-html/action-plane-1.png" class="r-plt" alt="Scatter plots of model surprise against group influence, one panel per contrast, with dashed review gates named at the panel edges and labelled subjects." width="100%"><p class="caption">
+sub-015 in faces&gt;places is the only point past the surprise gate
+(2.94 against 2.5); no subject reaches the influence gate of 1 (the
+largest influence is sub-008 in tools&gt;faces, 0.85). sub-016 is under
+review for data validity, not for its position. Filled points are under
+review, labelled where the panel shows the reason; shape marks
+acquisition site. Influence here is the analytic deletion screen, with
+heterogeneity (τ²) held at the full-data fit, computed over 72 of 72
+features.
 </p>
 </div>
 <p>A point on the right has a large externally predictive residual
@@ -187,24 +200,36 @@ status.</p>
 </h2>
 <p>The embedding summarizes model-adjusted residual patterns. It can
 reveal a stable subgroup, a site-associated gradient, or an isolated
-pattern, but it is not a clustering result. The caption reports how much
-residual energy the retained dimensions capture, and opacity reports
-stability under deterministic feature splits.</p>
+pattern, but it is not a clustering result. The axis labels give the
+share of residual energy on each plotted dimension, and the caption
+gives the energy captured by the full sketch. Each subject’s coordinate
+stability under deterministic feature splits is in
+<code>exam$embedding$coordinates$stability</code>.</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">exam</span>, type <span class="op">=</span> <span class="st">"embedding"</span>, group_by <span class="op">=</span> <span class="st">"site"</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
-<img src="group-examination_files/figure-html/residual-geometry-1.png" class="r-plt" alt="Low-rank geometry of signed, model-adjusted predictive residuals." width="768"><p class="caption">
-Low-rank geometry of signed, model-adjusted predictive residuals.
+<img src="group-examination_files/figure-html/residual-geometry-1.png" class="r-plt" alt="Subjects placed on the first two dimensions of the model-adjusted residual geometry, with subjects under review filled and labelled." width="100%"><p class="caption">
+sub-015 sits apart from the cohort along the first residual dimension;
+the two plotted dimensions capture 79.4% of model-adjusted residual
+energy, and the full rank-16 sketch captures 100.0%. Both axes use the
+same units; filled points are under review.
 </p>
 </div>
 <p>The heatmap keeps contrast-specific surprise, signed map gain, and
 estimand-specific influence visible without collapsing them into one
-score.</p>
+score. Surprise and influence appear as ranks among subjects on a grey
+scale; map gain keeps its own signed scale, centred on a gain of 1, and
+each gain cell prints its value.</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">exam</span>, type <span class="op">=</span> <span class="st">"heatmap"</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
-<img src="group-examination_files/figure-html/diagnostic-heatmap-1.png" class="r-plt" alt="Subject summaries across contrasts and the requested estimand." width="864"><p class="caption">
-Subject summaries across contrasts and the requested estimand.
+<img src="group-examination_files/figure-html/diagnostic-heatmap-1.png" class="r-plt" alt="Heatmap of subjects (rows, in review-priority order, highest at top) by diagnostic (columns) for each contrast; map-gain cells print their values." width="100%"><p class="caption">
+Rows are subjects ordered by review priority, highest at top. sub-015’s
+faces&gt;places map has negative gain (-0.73, dark blue): it runs
+against the model’s expectation. Every tools&gt;faces gain lies between
+0.97 and 1.02, so that column is near white. Surprise and influence
+cells are grey ranks, which show order but not size; both colour scales
+apply to both contrasts.
 </p>
 </div>
 </div>
@@ -222,8 +247,14 @@ standardized residual, and change in the group statistic.</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">exam</span>, subject <span class="op">=</span> <span class="va">selected_subject</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
-<img src="group-examination_files/figure-html/selected-subject-1.png" class="r-plt" alt="Linked profiles for one retained subject." width="864"><p class="caption">
-Linked profiles for one retained subject.
+<img src="group-examination_files/figure-html/selected-subject-1.png" class="r-plt" alt="Line profiles of observed, expected, residual, and deletion-change values across features for one subject and both contrasts." width="100%"><p class="caption">
+Profiles for retained subject sub-006 across the 72 features. sub-006 is
+not under review: it meets no absolute criterion and is retained as a
+high-priority case (its highest relative ordering is on data validity).
+The expected, residual and change rows come from an exact refit that
+re-estimates heterogeneity. The bottom row is the change in the group
+statistic when the subject is removed (full fit minus fit without the
+subject), so positive values mean the subject raises the statistic.
 </p>
 </div>
 <p>For a random-effects model, the opening ranking uses analytic
@@ -249,27 +280,27 @@ case-deletion contract remains available for the full fit but is
 reported as unavailable for deleted cases.</p>
 <div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">exam</span><span class="op">$</span><span class="va">conclusion</span><span class="op">$</span><span class="va">results</span><span class="op">)</span></span>
-<span><span class="co">#&gt;   subject     contrast     estimand method source_assay result_assay alpha</span></span>
-<span><span class="co">#&gt; 1 sub-006 faces&gt;places grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt; 2 sub-006  tools&gt;faces grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt; 3 sub-008 faces&gt;places grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt; 4 sub-008  tools&gt;faces grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt; 5 sub-013 faces&gt;places grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt; 6 sub-013  tools&gt;faces grouppatient fdr:bh            p            q  0.05</span></span>
-<span><span class="co">#&gt;   full_significant_n deleted_significant_n transition_count gained_n lost_n</span></span>
-<span><span class="co">#&gt; 1                  0                     0                0        0      0</span></span>
-<span><span class="co">#&gt; 2                  3                     3                0        0      0</span></span>
-<span><span class="co">#&gt; 3                  0                     0                0        0      0</span></span>
-<span><span class="co">#&gt; 4                  3                     0                3        0      3</span></span>
-<span><span class="co">#&gt; 5                  0                     0                0        0      0</span></span>
-<span><span class="co">#&gt; 6                  3                     3                0        0      0</span></span>
-<span><span class="co">#&gt;               mode seed    status reason</span></span>
-<span><span class="co">#&gt; 1 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 2 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 3 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 4 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 5 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 6 tau2_refit_exact   NA available   &lt;NA&gt;</span></span></code></pre></div>
+<span><span class="co">#&gt;   subject     contrast     estimand method source_assay result_assay</span></span>
+<span><span class="co">#&gt; 1 sub-006 faces&gt;places grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt; 2 sub-006  tools&gt;faces grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt; 3 sub-008 faces&gt;places grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt; 4 sub-008  tools&gt;faces grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt; 5 sub-013 faces&gt;places grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt; 6 sub-013  tools&gt;faces grouppatient fdr:bh            p            q</span></span>
+<span><span class="co">#&gt;   alpha full_significant_n deleted_significant_n transition_count</span></span>
+<span><span class="co">#&gt; 1  0.05                  0                     0                0</span></span>
+<span><span class="co">#&gt; 2  0.05                  3                     3                0</span></span>
+<span><span class="co">#&gt; 3  0.05                  0                     0                0</span></span>
+<span><span class="co">#&gt; 4  0.05                  3                     0                3</span></span>
+<span><span class="co">#&gt; 5  0.05                  0                     0                0</span></span>
+<span><span class="co">#&gt; 6  0.05                  3                     3                0</span></span>
+<span><span class="co">#&gt;   gained_n lost_n             mode seed    status reason</span></span>
+<span><span class="co">#&gt; 1        0      0 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
+<span><span class="co">#&gt; 2        0      0 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
+<span><span class="co">#&gt; 3        0      0 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
+<span><span class="co">#&gt; 4        0      3 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
+<span><span class="co">#&gt; 5        0      0 tau2_refit_exact   NA available   &lt;NA&gt;</span></span>
+<span><span class="co">#&gt; 6        0      0 tau2_refit_exact   NA available   &lt;NA&gt;</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="how-do-you-share-the-examination">How do you share the examination?<a class="anchor" aria-label="anchor" href="#how-do-you-share-the-examination"></a>
@@ -281,21 +312,25 @@ dependency.</p>
 <div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">report_file</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir</a></span><span class="op">(</span><span class="op">)</span>, <span class="st">"fmrigds-group-examination-report.html"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/write_report.html">write_report</a></span><span class="op">(</span><span class="va">exam</span>, <span class="va">report_file</span>, overwrite <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
-<span><span class="va">report_file</span></span>
-<span><span class="co">#&gt; [1] "/tmp/RtmpwZVPUY/fmrigds-group-examination-report.html"</span></span></code></pre></div>
+<span><span class="fu"><a href="https://rdrr.io/r/base/basename.html" class="external-link">basename</a></span><span class="op">(</span><span class="va">report_file</span><span class="op">)</span></span>
+<span><span class="co">#&gt; [1] "fmrigds-group-examination-report.html"</span></span></code></pre></div>
 <p>The examination and the population fit remain separate branches.
 Compute the fit when you are ready to interpret the group result:</p>
 <div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="va">analysis</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "tau2"                 "Q"                    "df_res"              </span></span>
-<span><span class="co">#&gt;  [4] "coef:(Intercept)"     "coef:grouppatient"    "coef:age"            </span></span>
-<span><span class="co">#&gt;  [7] "coef:sitesite-b"      "se_coef:(Intercept)"  "se_coef:grouppatient"</span></span>
-<span><span class="co">#&gt; [10] "se_coef:age"          "se_coef:sitesite-b"   "z_coef:(Intercept)"  </span></span>
-<span><span class="co">#&gt; [13] "z_coef:grouppatient"  "z_coef:age"           "z_coef:sitesite-b"   </span></span>
-<span><span class="co">#&gt; [16] "p_coef:(Intercept)"   "p_coef:grouppatient"  "p_coef:age"          </span></span>
-<span><span class="co">#&gt; [19] "p_coef:sitesite-b"    "q_coef:(Intercept)"   "q_coef:grouppatient" </span></span>
-<span><span class="co">#&gt; [22] "q_coef:age"           "q_coef:sitesite-b"</span></span></code></pre></div>
+<span><span class="co">#&gt;  [1] "tau2"                 "Q"                   </span></span>
+<span><span class="co">#&gt;  [3] "df_res"               "coef:(Intercept)"    </span></span>
+<span><span class="co">#&gt;  [5] "coef:grouppatient"    "coef:age"            </span></span>
+<span><span class="co">#&gt;  [7] "coef:sitesite-b"      "se_coef:(Intercept)" </span></span>
+<span><span class="co">#&gt;  [9] "se_coef:grouppatient" "se_coef:age"         </span></span>
+<span><span class="co">#&gt; [11] "se_coef:sitesite-b"   "z_coef:(Intercept)"  </span></span>
+<span><span class="co">#&gt; [13] "z_coef:grouppatient"  "z_coef:age"          </span></span>
+<span><span class="co">#&gt; [15] "z_coef:sitesite-b"    "p_coef:(Intercept)"  </span></span>
+<span><span class="co">#&gt; [17] "p_coef:grouppatient"  "p_coef:age"          </span></span>
+<span><span class="co">#&gt; [19] "p_coef:sitesite-b"    "q_coef:(Intercept)"  </span></span>
+<span><span class="co">#&gt; [21] "q_coef:grouppatient"  "q_coef:age"          </span></span>
+<span><span class="co">#&gt; [23] "q_coef:sitesite-b"</span></span></code></pre></div>
 <p>If only effect maps are available, use <code>ols:voxelwise</code>.
 The examination labels that route as effect-only and does not interpret
 synthetic unit variance as measured precision. For configuration

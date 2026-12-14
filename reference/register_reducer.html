@@ -50,7 +50,10 @@
 <span>  model_contract <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  diagnostics <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  frame_fun <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  extra_inputs <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span></span>
+<span>  extra_inputs <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  optional_provides <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  uses_space <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  allow_unknown_options <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -75,7 +78,8 @@
 
 
 <dt id="arg-options-schema">options_schema<a class="anchor" aria-label="anchor" href="#arg-options-schema"></a></dt>
-<dd><p>Optional schema for options</p></dd>
+<dd><p>Optional schema for options. Its names declare the
+accepted options; character values additionally enumerate allowed values.</p></dd>
 
 
 <dt id="arg-input-shape">input_shape<a class="anchor" aria-label="anchor" href="#arg-input-shape"></a></dt>
@@ -110,6 +114,25 @@ named assay to a <code>subjects x samples</code> matrix, exactly like <code>beta
 passes them as the named list <code>opts$inputs</code>. Execution fails if a named
 assay is absent. Like the subject-level inputs, these assays are dropped
 from the reduced result.</p></dd>
+
+
+<dt id="arg-optional-provides">optional_provides<a class="anchor" aria-label="anchor" href="#arg-optional-provides"></a></dt>
+<dd><p>Optional character vector of outputs that the
+kernel returns only for some option settings (for example the TFCE and
+cluster assays of <code>"perm:onesample"</code>). They become assays only when the
+kernel returns them, instead of being written as all-<code>NA</code> assays.</p></dd>
+
+
+<dt id="arg-uses-space">uses_space<a class="anchor" aria-label="anchor" href="#arg-uses-space"></a></dt>
+<dd><p>Logical; if <code>TRUE</code> the engine passes the realised sample
+space (e.g. a <code><a href="space_voxel.html">space_voxel()</a></code> with the voxel grid and mask) to the kernel
+as <code>opts$space</code>, unless the caller supplied one.</p></dd>
+
+
+<dt id="arg-allow-unknown-options">allow_unknown_options<a class="anchor" aria-label="anchor" href="#arg-allow-unknown-options"></a></dt>
+<dd><p>Logical; whether this reducer explicitly accepts
+option names beyond <code>options_schema</code>. Use only for
+custom reducers that intentionally interpret an open-ended option list.</p></dd>
 
 </dl></div>
     <div class="section level2">

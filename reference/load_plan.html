@@ -60,7 +60,7 @@ does not match the reconstructed plan (e.g. the file was edited).</p>
     <h2 id="security">Security<a class="anchor" aria-label="anchor" href="#security"></a></h2>
 
 
-<p>Map families and <code>map_linear</code> operators are restored with
+<p>Sparse operators, map families and <code>map_linear</code> objects are restored with
 <code><a href="https://rdrr.io/r/base/serialize.html" class="external-link">base::unserialize()</a></code>, which can execute arbitrary code embedded in a
 crafted file. Only call <code>load_plan()</code> on files you created or otherwise
 trust.</p>

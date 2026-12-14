@@ -167,9 +167,9 @@ place:</p>
 <span><span class="co">#&gt; [2,] 2.511522         NA 0.7427306 0.215541</span></span></code></pre></div>
 <p>Now ROI_3 and ROI_7 each have one subject with missing data.</p>
 <div class="figure">
-<img src="spatial-operations_files/figure-html/na-pattern-plot-1.png" class="r-plt" alt="Data availability across ROIs and subjects. Grey cells indicate missing values." width="576"><p class="caption">
-Data availability across ROIs and subjects. Grey cells indicate missing
-values.
+<img src="spatial-operations_files/figure-html/na-pattern-plot-1.png" class="r-plt" alt="Grid of 10 ROIs (columns numbered 1 to 10) by 4 subjects. All cells are light grey except ROI_3 for sub-01 and ROI_7 for sub-02, which are marked NA in orange." width="100%"><p class="caption">
+Two of the 40 ROI-by-subject cells are missing: ROI_3 for sub-01 and
+ROI_7 for sub-02. Light cells hold data; marked cells are NA.
 </p>
 </div>
 </div>
@@ -198,7 +198,9 @@ location is dropped.</p>
 <p>The intersection rule can be wasteful when you have many subjects—one
 missing subject out of 50 would discard the location entirely. The
 <code>"threshold"</code> rule is more permissive: it keeps a location if
-the fraction of non-missing values exceeds a threshold you choose.</p>
+the fraction of non-missing values is at least the threshold you choose
+(<code>&gt;=</code>, so a location exactly at the threshold is
+kept).</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Keep ROIs where at least 75% of values are non-missing</span></span>
 <span><span class="va">g_thresh</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mask.html">mask</a></span><span class="op">(</span><span class="va">g</span>, <span class="fu"><a href="../reference/MaskPolicy.html">MaskPolicy</a></span><span class="op">(</span>rule <span class="op">=</span> <span class="st">"threshold"</span>, threshold <span class="op">=</span> <span class="fl">0.75</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -213,11 +215,42 @@ the fraction of non-missing values exceeds a threshold you choose.</p>
 <span><span class="co">#&gt;   assays: beta[location], var[variance], se[stdev], t[t]</span></span></code></pre></div>
 <p>With a 75% threshold, ROI_3 and ROI_7 both survive: each has 3 out of
 4 subjects present (75%), which meets the cutoff.</p>
-<div class="figure">
-<img src="spatial-operations_files/figure-html/mask-compare-1.png" class="r-plt" alt="Number of ROIs retained under different masking strategies." width="576"><p class="caption">
-Number of ROIs retained under different masking strategies.
-</p>
-</div>
+<table class="table">
+<caption>Intersection masking drops the two ROIs with one missing
+subject; the 75% threshold keeps all 10.</caption>
+<colgroup>
+<col width="18%">
+<col width="47%">
+<col width="14%">
+<col width="18%">
+</colgroup>
+<thead><tr class="header">
+<th align="left">Strategy</th>
+<th align="left">Rule</th>
+<th align="right">ROIs kept</th>
+<th align="right">ROIs dropped</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td align="left">No mask</td>
+<td align="left">—</td>
+<td align="right">10</td>
+<td align="right">0</td>
+</tr>
+<tr class="even">
+<td align="left">Intersection</td>
+<td align="left">all 4 subjects present</td>
+<td align="right">8</td>
+<td align="right">2</td>
+</tr>
+<tr class="odd">
+<td align="left">Threshold</td>
+<td align="left">at least 75% of subjects present</td>
+<td align="right">10</td>
+<td align="right">0</td>
+</tr>
+</tbody>
+</table>
 <p>Intersection masking is conservative—it discards any ROI with even
 one missing subject. Threshold masking recovers those ROIs when most
 subjects have data.</p>
@@ -266,8 +299,8 @@ keep only ROIs with a strong average signal:</p>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/colSums.html" class="external-link">rowMeans</a></span><span class="op">(</span><span class="va">arrays</span><span class="op">$</span><span class="va">beta</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span> <span class="op">&gt;</span> <span class="fl">0.5</span></span>
 <span><span class="op">}</span></span>
 <span></span>
-<span><span class="va">g_custom</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mask.html">mask</a></span><span class="op">(</span><span class="va">g</span>, <span class="fu"><a href="../reference/MaskPolicy.html">MaskPolicy</a></span><span class="op">(</span>rule <span class="op">=</span> <span class="st">"custom"</span>, custom <span class="op">=</span> <span class="va">high_signal</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="va">custom_policy</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/MaskPolicy.html">MaskPolicy</a></span><span class="op">(</span>rule <span class="op">=</span> <span class="st">"custom"</span>, custom <span class="op">=</span> <span class="va">high_signal</span><span class="op">)</span></span>
+<span><span class="va">g_custom</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/mask.html">mask</a></span><span class="op">(</span><span class="va">g</span>, <span class="va">custom_policy</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_custom</span>, <span class="st">"beta"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] 8 4 1</span></span></code></pre></div>
@@ -286,8 +319,8 @@ correction—all as a single plan:</p>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">result</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "Q"     </span></span>
-<span><span class="co">#&gt;  [9] "I2"     "n_eff"  "z"      "p"      "q"</span></span></code></pre></div>
+<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"   </span></span>
+<span><span class="co">#&gt;  [8] "Q"      "I2"     "n_eff"  "z"      "p"      "q"</span></span></code></pre></div>
 <p>The mask runs before the reduction, so the group model only sees
 complete cases.</p>
 <hr>
@@ -317,8 +350,9 @@ experimental conditions, and a subject-specific coordinate system:</p>
 <span><span class="va">n_sub</span> <span class="op">&lt;-</span> <span class="fl">3</span>   <span class="co"># number of subjects</span></span>
 <span><span class="va">n_con</span> <span class="op">&lt;-</span> <span class="fl">2</span>   <span class="co"># number of contrasts</span></span>
 <span></span>
-<span><span class="va">betas_lat</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">k</span> <span class="op">*</span> <span class="va">n_sub</span> <span class="op">*</span> <span class="va">n_con</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">k</span>, <span class="va">n_sub</span>, <span class="va">n_con</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="va">vars_lat</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">k</span> <span class="op">*</span> <span class="va">n_sub</span> <span class="op">*</span> <span class="va">n_con</span>, <span class="fl">0.01</span>, <span class="fl">0.1</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">k</span>, <span class="va">n_sub</span>, <span class="va">n_con</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">n_cells</span> <span class="op">&lt;-</span> <span class="va">k</span> <span class="op">*</span> <span class="va">n_sub</span> <span class="op">*</span> <span class="va">n_con</span></span>
+<span><span class="va">betas_lat</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n_cells</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">k</span>, <span class="va">n_sub</span>, <span class="va">n_con</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">vars_lat</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="va">n_cells</span>, <span class="fl">0.01</span>, <span class="fl">0.1</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">k</span>, <span class="va">n_sub</span>, <span class="va">n_con</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Define the native and target spaces</span></span>
 <span><span class="va">native_space</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/space_basis.html">space_basis</a></span><span class="op">(</span><span class="va">k</span>, basis_name <span class="op">=</span> <span class="st">"native_pca"</span><span class="op">)</span></span>
@@ -394,16 +428,20 @@ variance, with no cross-terms.</p>
 <span><span class="co">#&gt;   assays: beta[location], var[variance], se[stdev], t[t]</span></span>
 <span><span class="co">#&gt;   map families: procrustes</span></span></code></pre></div>
 <div class="figure">
-<img src="spatial-operations_files/figure-html/align-plot-1.png" class="r-plt" alt="Betas before (native space) and after (group space) alignment for subject 1, condition 1." width="576"><p class="caption">
-Betas before (native space) and after (group space) alignment for
-subject 1, condition 1.
+<img src="spatial-operations_files/figure-html/align-plot-1.png" class="r-plt" alt="Two side-by-side lollipop panels on a shared y axis: five native-basis betas for subject 1 (left, red) and five group-basis betas after rotation (right, blue). Each panel is annotated with the vector length, 1.731 on the left and 1.731 on the right." width="100%"><p class="caption">
+Rotation rewrites every coordinate but keeps the vector’s length
+(Euclidean norm): 1.731 before and 1.731 after. Subject 1, condition 1,
+on one beta scale. Components are not paired across panels: C1 in the
+native basis is a different axis from C1 in the group basis.
 </p>
 </div>
 <p>After alignment, the space descriptor has changed from
 <code>native_pca</code> to <code>group_pca</code>. Every subject’s data
 has been rotated through their respective matrix, and variances have
-been propagated through the rotation automatically. The component
-loadings change because the coordinate axes have been remapped.</p>
+been propagated through the rotation automatically. The individual
+coordinates change because the axes have been remapped, but a rotation
+preserves length: the subject’s beta vector has norm 1.731 before and
+1.731 after.</p>
 </div>
 <div class="section level3">
 <h3 id="alignment-followed-by-group-analysis">Alignment followed by group analysis<a class="anchor" aria-label="anchor" href="#alignment-followed-by-group-analysis"></a>
@@ -522,13 +560,16 @@ computed from the source locations. For averaging, each row sums to
 <span></span>
 <span><span class="va">target</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/space_parcels.html">space_parcels</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"frontal"</span>, <span class="st">"parietal"</span>, <span class="st">"occipital"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <div class="figure">
-<img src="spatial-operations_files/figure-html/map-to-diagram-1.png" class="r-plt" alt="The mapping matrix aggregates 10 fine-grained ROIs into 3 broader brain regions." width="576"><p class="caption">
-The mapping matrix aggregates 10 fine-grained ROIs into 3 broader brain
-regions.
+<img src="spatial-operations_files/figure-html/map-to-diagram-1.png" class="r-plt" alt="Heat map of the 3 by 10 mapping matrix W. Frontal row: 1/3 at ROI_1 to ROI_3. Parietal row: 1/3 at ROI_4 to ROI_6. Occipital row: 1/4 at ROI_7 to ROI_10. Other cells are 0." width="100%"><p class="caption">
+W averages 10 ROIs (columns, numbered 1 to 10) into 3 regions: weight
+1/3 for each of the three frontal and three parietal ROIs, 1/4 for each
+of the four occipital ROIs. Blank cells are 0; every row sums to 1.
 </p>
 </div>
-<p>Each coloured cell indicates a non-zero weight. ROIs 1–3 map to
-“frontal”, 4–6 to “parietal”, and 7–10 to “occipital”.</p>
+<p>Shaded cells are the non-zero weights. ROIs 1–3 map to “frontal”, 4–6
+to “parietal”, and 7–10 to “occipital”; the occipital weights are
+lighter (1/4 rather than 1/3) because that region averages four
+ROIs.</p>
 </div>
 <div class="section level3">
 <h3 id="applying-the-transformation">Applying the transformation<a class="anchor" aria-label="anchor" href="#applying-the-transformation"></a>
@@ -560,9 +601,12 @@ the source and target spaces, then pass it to <code><a href="../reference/map_to
 <span><span class="co">#&gt; [2,] 1.059719 1.110867 1.3439407 1.649642</span></span>
 <span><span class="co">#&gt; [3,] 1.206013 2.233578 0.8522503 1.461017</span></span></code></pre></div>
 <div class="figure">
-<img src="spatial-operations_files/figure-html/map-to-result-1.png" class="r-plt" alt="Effect estimates before (10 ROIs) and after (3 regions) spatial aggregation, for subject 1." width="576"><p class="caption">
-Effect estimates before (10 ROIs) and after (3 regions) spatial
-aggregation, for subject 1.
+<img src="spatial-operations_files/figure-html/map-to-result-1.png" class="r-plt" alt="Dot plot of subject 1's betas for 10 source ROIs, numbered 1 to 10, in three panels (frontal ROIs 1-3, parietal 4-6, occipital 7-10), each panel as wide as its number of ROIs, with a horizontal blue line per panel at the mapped region beta (frontal 1.48, parietal 1.06, occipital 1.21, also printed in the panel titles) and a grey stem from that line to each ROI's point." width="100%"><p class="caption">
+Each region’s mapped beta is the mean of its source ROIs. Subject 1: the
+blue line in each panel is the region’s beta after map_to(); red points
+are the source ROIs, and each grey stem is that ROI’s deviation from the
+mapped value. Within a region the deviations above and below the line
+cancel.
 </p>
 </div>
 <p>Each target region now holds the average of its source ROIs. The
@@ -582,7 +626,8 @@ function:</p>
 <code class="sourceCode R"><span><span class="co"># Default: independent variances</span></span>
 <span><span class="fu"><a href="../reference/map_to.html">map_to</a></span><span class="op">(</span><span class="va">g</span>, <span class="va">target</span>, <span class="va">mapping</span>, uncertainty <span class="op">=</span> <span class="fu"><a href="../reference/UncertaintyRule.html">UncertaintyRule</a></span><span class="op">(</span><span class="st">"independent"</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
-<span><span class="co"># Correlated variances: provide a function that returns the covariance matrix</span></span>
+<span><span class="co"># Correlated variances: supply a function that returns the covariance</span></span>
+<span><span class="co"># matrix</span></span>
 <span><span class="fu"><a href="../reference/map_to.html">map_to</a></span><span class="op">(</span><span class="va">g</span>, <span class="va">target</span>, <span class="va">mapping</span>, uncertainty <span class="op">=</span> <span class="fu"><a href="../reference/UncertaintyRule.html">UncertaintyRule</a></span><span class="op">(</span></span>
 <span>  <span class="st">"cov_provider"</span>,</span>
 <span>  cov_provider <span class="op">=</span> <span class="va">my_cov_function</span></span>
@@ -779,7 +824,7 @@ function that records the relevant metadata:</p>
 <span><span class="va">sp_voxel</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/space_voxel.html">space_voxel</a></span><span class="op">(</span></span>
 <span>  dim         <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3</span>, <span class="fl">3</span>, <span class="fl">3</span><span class="op">)</span>,</span>
 <span>  affine      <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag</a></span><span class="op">(</span><span class="fl">4</span><span class="op">)</span>,</span>
-<span>  mask_bitmap <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="cn">TRUE</span>, <span class="fl">10</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="cn">FALSE</span>, <span class="fl">17</span><span class="op">)</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3</span>, <span class="fl">3</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  mask_bitmap <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="cn">TRUE</span>, <span class="cn">FALSE</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fl">17</span><span class="op">)</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">3</span>, <span class="fl">3</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  storage     <span class="op">=</span> <span class="st">"packed"</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">sp_voxel</span></span>

@@ -62,11 +62,13 @@
 
 
 <dt id="arg-map">map<a class="anchor" aria-label="anchor" href="#arg-map"></a></dt>
-<dd><p>Mapping object (<code>map_linear</code> or matrix)</p></dd>
+<dd><p>Mapping object (<code>map_linear</code>, base matrix or Matrix object)</p></dd>
 
 
 <dt id="arg-uncertainty">uncertainty<a class="anchor" aria-label="anchor" href="#arg-uncertainty"></a></dt>
-<dd><p><code><a href="UncertaintyRule.html">UncertaintyRule</a></code> instance controlling variance propagation</p></dd>
+<dd><p><code><a href="UncertaintyRule.html">UncertaintyRule</a></code> instance controlling variance propagation.
+Defaults to the rule stored in a <code>map_linear</code> object, or independent inputs
+when a matrix is supplied.</p></dd>
 
 
 <dt id="arg-combine">combine<a class="anchor" aria-label="anchor" href="#arg-combine"></a></dt>

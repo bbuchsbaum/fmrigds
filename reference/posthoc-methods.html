@@ -84,7 +84,12 @@ Per-map <code>mu0</code>, <code>sigma0</code>, <code>threshold</code>, <code>k</
 the <code>posthoc/fdr:sabha/&lt;q-name&gt;</code> attachment.</p></li>
 <li><p><code>"nt:tfce_fwer"</code> (needs the optional <code>neurothresh</code> package): adds <code>p_fwer</code>
 (TFCE FWER-corrected p-values), <code>sig_mask</code> (1/0 at <code>alpha</code>), and <code>tfce</code> (the
-TFCE-enhanced statistic map).</p></li>
+TFCE-enhanced statistic map). It runs after <code><a href="reduce.html">reduce()</a></code>, when the subject
+maps are gone, so it needs a hand-supplied <code>null_fun</code> or falls back to
+voxel-wise sign flips, which are not a valid null for spatially smooth
+maps. For a one-sample test prefer
+<code>reduce(method = "perm:onesample", options = list(spatial = "tfce"))</code>,
+which flips whole subject maps (see <code><a href="reduce.html">reduce()</a></code>).</p></li>
 <li><p><code>"nt:cluster_fdr_perm"</code> (needs <code>neurothresh</code>): adds <code>q</code> (cluster-FDR q
 broadcast to voxels) and <code>sig_mask</code>.</p></li>
 </ul><p>Required input assays are auto-derived (and persisted) when absent: e.g.

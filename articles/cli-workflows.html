@@ -121,24 +121,26 @@ file.</p>
 <span>  <span class="st">"--reduce"</span>, <span class="st">"fixed"</span>,</span>
 <span>  <span class="st">"--out"</span>, <span class="va">quick_out</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; $ fmrigds 'run' '--input' '/tmp/RtmpwZVPUY/file1b20107a45fc.csv' '--subset' 'contrast=task' '--reduce' 'fixed' '--out' '/tmp/RtmpwZVPUY/file1b206eab5ca9.csv'</span></span>
+<span><span class="co">#&gt; $ fmrigds run --input group.csv --subset contrast=task \</span></span>
+<span><span class="co">#&gt;     --reduce fixed --out results.csv</span></span>
 <span><span class="co">#&gt; GDS</span></span>
 <span><span class="co">#&gt;   dims: 2 x 1 x 1 [sample x subject x contrast]</span></span>
 <span><span class="co">#&gt;   space: sample_labels n=2</span></span>
 <span><span class="co">#&gt;   subjects: 1 (meta)</span></span>
 <span><span class="co">#&gt;   contrasts: 1 (task)</span></span>
-<span><span class="co">#&gt;   assays: beta[location], var[variance], beta_g[?], var_g[?], se_g[?], z_g[?], p_g[?], Q[?], I2[?], n_eff[n_eff], z[z], p[p]</span></span></code></pre></div>
+<span><span class="co">#&gt;   assays: beta[location], var[variance], beta_g[?], var_g[?], se_g[?],</span></span>
+<span><span class="co">#&gt;       z_g[?], p_g[?], Q[?], I2[?], n_eff[n_eff], z[z], p[p]</span></span></code></pre></div>
+<p>In the displayed commands and output, long lines are wrapped to fit
+the page; the CLI itself receives and prints them unbroken.</p>
+<p>The output file has one row per ROI, with the group estimate, its
+standard error, the test statistic and the heterogeneity summaries among
+its columns. A few of them:</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/read.table.html" class="external-link">read.csv</a></span><span class="op">(</span><span class="va">quick_out</span>, stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;   sample subject contrast      beta         var    beta_g       var_g</span></span>
-<span><span class="co">#&gt; 1  ROI_1    meta     task 0.9576471 0.011764706 0.9576471 0.011764706</span></span>
-<span><span class="co">#&gt; 2  ROI_2    meta     task 1.0081818 0.005454545 1.0081818 0.005454545</span></span>
-<span><span class="co">#&gt;         se_g      z_g          p_g        Q        I2 n_eff        z</span></span>
-<span><span class="co">#&gt; 1 0.10846523  8.82907 1.055500e-18 1.385529 0.0000000     4  8.82907</span></span>
-<span><span class="co">#&gt; 2 0.07385489 13.65085 1.995474e-42 5.232727 0.4266852     4 13.65085</span></span>
-<span><span class="co">#&gt;              p</span></span>
-<span><span class="co">#&gt; 1 1.055500e-18</span></span>
-<span><span class="co">#&gt; 2 1.995474e-42</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">quick_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/utils/read.table.html" class="external-link">read.csv</a></span><span class="op">(</span><span class="va">quick_out</span>, stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="va">quick_df</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sample"</span>, <span class="st">"beta_g"</span>, <span class="st">"se_g"</span>, <span class="st">"z_g"</span>, <span class="st">"p_g"</span>, <span class="st">"I2"</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="co">#&gt;   sample    beta_g       se_g      z_g          p_g        I2</span></span>
+<span><span class="co">#&gt; 1  ROI_1 0.9576471 0.10846523  8.82907 1.055500e-18 0.0000000</span></span>
+<span><span class="co">#&gt; 2  ROI_2 1.0081818 0.07385489 13.65085 1.995474e-42 0.4266852</span></span></code></pre></div>
 <p>That is the “easy path”: subset to the contrast you want, reduce
 across subjects, and write a tidy result. For one-off jobs or shell
 scripts, that is often enough.</p>
@@ -256,13 +258,17 @@ reducer-specific options to more complex models.</p>
 <span>  <span class="st">"--show-assay"</span>, <span class="st">"coef:age"</span>,</span>
 <span>  <span class="st">"--n"</span>, <span class="st">"2"</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; $ fmrigds 'preview' '--input' '/tmp/RtmpwZVPUY/file1b20107a45fc.csv' '--subset' 'contrast=task' '--col-data' '/tmp/RtmpwZVPUY/file1b203cac68e9.csv' '--reduce' 'meta:fe_reg' '--formula' '~ age' '--show-assay' 'coef:age' '--n' '2'</span></span>
+<span><span class="co">#&gt; $ fmrigds preview --input group.csv --subset contrast=task \</span></span>
+<span><span class="co">#&gt;     --col-data covariates.csv --reduce meta:fe_reg --formula '~ age' \</span></span>
+<span><span class="co">#&gt;     --show-assay coef:age --n 2</span></span>
 <span><span class="co">#&gt; GDS</span></span>
 <span><span class="co">#&gt;   dims: 2 x 1 x 1 [sample x subject x contrast]</span></span>
 <span><span class="co">#&gt;   space: sample_labels n=2</span></span>
 <span><span class="co">#&gt;   subjects: 1 (meta)</span></span>
 <span><span class="co">#&gt;   contrasts: 1 (task)</span></span>
-<span><span class="co">#&gt;   assays: Q[?], df_res[?], coef:(Intercept)[?], coef:age[?], se_coef:(Intercept)[?], se_coef:age[?], z_coef:(Intercept)[?], z_coef:age[?], p_coef:(Intercept)[?], p_coef:age[?]</span></span>
+<span><span class="co">#&gt;   assays: Q[?], df_res[?], coef:(Intercept)[?], coef:age[?],</span></span>
+<span><span class="co">#&gt;       se_coef:(Intercept)[?], se_coef:age[?], z_coef:(Intercept)[?],</span></span>
+<span><span class="co">#&gt;       z_coef:age[?], p_coef:(Intercept)[?], p_coef:age[?]</span></span>
 <span><span class="co">#&gt;   design[1]: (Intercept), age</span></span>
 <span><span class="co">#&gt;  sample subject contrast   coef:age</span></span>
 <span><span class="co">#&gt;   ROI_1    meta     task 0.02776596</span></span>
@@ -294,32 +300,29 @@ can use it to see which reducers and post-hoc methods are available in
 the current installation.</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">reducers</span> <span class="op">&lt;-</span> <span class="fu">cli_json</span><span class="op">(</span><span class="st">"list"</span>, <span class="st">"reducers"</span>, <span class="st">"--json"</span><span class="op">)</span></span>
+<span><span class="va">first3</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">x</span><span class="op">)</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">x</span>, <span class="fl">3</span><span class="op">)</span>, collapse <span class="op">=</span> <span class="st">", "</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
 <span>    name <span class="op">=</span> <span class="va">reducers</span><span class="op">$</span><span class="va">name</span>,</span>
-<span>    requires <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">reducers</span><span class="op">$</span><span class="va">requires</span>, <span class="va">paste</span>, collapse <span class="op">=</span> <span class="st">", "</span>, <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>    provides <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">reducers</span><span class="op">$</span><span class="va">provides</span>, <span class="va">paste</span>, collapse <span class="op">=</span> <span class="st">", "</span>, <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>    requires <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">reducers</span><span class="op">$</span><span class="va">requires</span>, <span class="va">paste</span>, <span class="st">""</span>, collapse <span class="op">=</span> <span class="st">", "</span><span class="op">)</span>,</span>
+<span>    n_provides <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lengths.html" class="external-link">lengths</a></span><span class="op">(</span><span class="va">reducers</span><span class="op">$</span><span class="va">provides</span><span class="op">)</span>,</span>
+<span>    first_provides <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/lapply.html" class="external-link">vapply</a></span><span class="op">(</span><span class="va">reducers</span><span class="op">$</span><span class="va">provides</span>, <span class="va">first3</span>, <span class="st">""</span><span class="op">)</span>,</span>
 <span>    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span>  <span class="op">)</span>,</span>
 <span>  <span class="fl">6</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt;                name  requires</span></span>
-<span><span class="co">#&gt; 1    combine:fisher         p</span></span>
-<span><span class="co">#&gt; 2 combine:lancaster         p</span></span>
-<span><span class="co">#&gt; 3  combine:stouffer         z</span></span>
-<span><span class="co">#&gt; 4            lmm:ri      beta</span></span>
-<span><span class="co">#&gt; 5   lmm:ri_knownvar beta, var</span></span>
-<span><span class="co">#&gt; 6     lmm:ri_slope1      beta</span></span>
-<span><span class="co">#&gt;                                                                                                                                                                                                                provides</span></span>
-<span><span class="co">#&gt; 1                                                                                                                                                                                                         p_g, chi2, df</span></span>
-<span><span class="co">#&gt; 2                                                                                                                                                                                                         p_g, chi2, df</span></span>
-<span><span class="co">#&gt; 3                                                                                                                                                                                                              z_g, p_g</span></span>
-<span><span class="co">#&gt; 4                                                                                                             coef, se_coef, t_coef, p_coef, df_coef, sigma2, vc_intercept, vc_resid, df_res, logLik, converged, lambda</span></span>
-<span><span class="co">#&gt; 5                                                                                                  coef, se_coef, t_coef, p_coef, df_coef, sigma2, vc_intercept, vc_resid, sampling_var_mean, df_res, logLik, converged</span></span>
-<span><span class="co">#&gt; 6 coef, se_coef, t_coef, p_coef, df_coef, sigma2, vc_intercept, vc_slope, vc_cov_intercept_slope, vc_resid, df_res, logLik, converged, lambda_intercept, lambda_slope, lambda_cov_intercept_slope, corr_intercept_slope</span></span></code></pre></div>
-<p>If you are scripting around the CLI, this registry view is a good way
-to make your wrapper validate method names before a larger run.</p>
+<span><span class="co">#&gt;                name  requires n_provides        first_provides</span></span>
+<span><span class="co">#&gt; 1    combine:fisher         p          3         p_g, chi2, df</span></span>
+<span><span class="co">#&gt; 2 combine:lancaster         p          3         p_g, chi2, df</span></span>
+<span><span class="co">#&gt; 3  combine:stouffer         z          2              z_g, p_g</span></span>
+<span><span class="co">#&gt; 4            lmm:ri      beta         12 coef, se_coef, t_coef</span></span>
+<span><span class="co">#&gt; 5   lmm:ri_knownvar beta, var         12 coef, se_coef, t_coef</span></span>
+<span><span class="co">#&gt; 6     lmm:ri_slope1      beta         17 coef, se_coef, t_coef</span></span></code></pre></div>
+<p><code>n_provides</code> counts the assays each reducer writes; the
+first three are shown. If you are scripting around the CLI, this
+registry view is a good way to make your wrapper validate method names
+before a larger run.</p>
 </div>
 <div class="section level2">
 <h2 id="where-should-you-go-next">Where should you go next?<a class="anchor" aria-label="anchor" href="#where-should-you-go-next"></a>

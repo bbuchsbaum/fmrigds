@@ -105,11 +105,12 @@ with three visits:</p>
 <span><span class="va">sample_slope_scale</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>ROI_1 <span class="op">=</span> <span class="fl">0.5</span>, ROI_2 <span class="op">=</span> <span class="fl">2.0</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">rm_df</span><span class="op">$</span><span class="va">time</span> <span class="op">&lt;-</span> <span class="va">time</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">$</span><span class="va">contrast</span>, <span class="va">visits</span><span class="op">)</span><span class="op">]</span></span>
+<span><span class="va">slope_i</span> <span class="op">&lt;-</span> <span class="va">sample_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">+</span></span>
+<span>  <span class="va">sample_slope_scale</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">*</span> <span class="va">subject_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span></span>
 <span><span class="va">rm_signal</span> <span class="op">&lt;-</span> <span class="fl">0.9</span> <span class="op">+</span></span>
 <span>  <span class="va">sample_shift</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">+</span></span>
 <span>  <span class="va">subject_intercept</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span> <span class="op">+</span></span>
-<span>  <span class="op">(</span><span class="va">sample_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">+</span></span>
-<span>     <span class="va">sample_slope_scale</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">*</span> <span class="va">subject_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span><span class="op">)</span> <span class="op">*</span> <span class="va">rm_df</span><span class="op">$</span><span class="va">time</span></span>
+<span>  <span class="va">slope_i</span> <span class="op">*</span> <span class="va">rm_df</span><span class="op">$</span><span class="va">time</span></span>
 <span><span class="va">rm_df</span><span class="op">$</span><span class="va">beta</span> <span class="op">&lt;-</span> <span class="va">rm_signal</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fl">0.06</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">)</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
@@ -328,32 +329,44 @@ unweighted method:</p>
 collapsed to the model level. A compact summary is usually easier to
 read than printing individual assay arrays:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="va">lmm_summary_display</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
+<span>  <span class="va">lmm_summary_display</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span>, align <span class="op">=</span> <span class="st">"lrrrrr"</span>,</span>
+<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Intercept"</span>, <span class="st">"Time slope"</span>, <span class="st">"Intercept var."</span>,</span>
+<span>                <span class="st">"Slope var."</span>, <span class="st">"Slope ratio λ"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
 <table class="table">
+<colgroup>
+<col width="8%">
+<col width="14%">
+<col width="16%">
+<col width="22%">
+<col width="16%">
+<col width="20%">
+</colgroup>
 <thead><tr class="header">
-<th align="left">sample</th>
-<th align="right">intercept</th>
-<th align="right">time</th>
-<th align="right">vc_intercept</th>
-<th align="right">vc_slope</th>
-<th align="right">lambda_slope</th>
+<th align="left">ROI</th>
+<th align="right">Intercept</th>
+<th align="right">Time slope</th>
+<th align="right">Intercept var.</th>
+<th align="right">Slope var.</th>
+<th align="right">Slope ratio λ</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
 <td align="left">ROI_1</td>
 <td align="right">0.955</td>
 <td align="right">0.450</td>
-<td align="right">0.046</td>
-<td align="right">0.000</td>
-<td align="right">0.022</td>
+<td align="right">0.0461</td>
+<td align="right">0.0000284</td>
+<td align="right">0.0221</td>
 </tr>
 <tr class="even">
 <td align="left">ROI_2</td>
-<td align="right">1.286</td>
+<td align="right">1.29</td>
 <td align="right">0.703</td>
-<td align="right">0.041</td>
-<td align="right">0.025</td>
-<td align="right">5.493</td>
+<td align="right">0.0412</td>
+<td align="right">0.0251</td>
+<td align="right">5.49</td>
 </tr>
 </tbody>
 </table>
@@ -428,7 +441,8 @@ first-level variances. The LMM result is unchanged because
 <code>var</code> is outside this reducer’s input contract:</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">rm_df_with_var</span> <span class="op">&lt;-</span> <span class="va">rm_df</span></span>
-<span><span class="va">rm_df_with_var</span><span class="op">$</span><span class="va">var</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1e-6</span>, <span class="fl">100</span><span class="op">)</span>, length.out <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_with_var</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">rm_df_with_var</span><span class="op">$</span><span class="va">var</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1e-6</span>, <span class="fl">100</span><span class="op">)</span>,</span>
+<span>                          length.out <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_with_var</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">g_var_probe</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_with_var</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
@@ -443,23 +457,29 @@ first-level variances. The LMM result is unchanged because
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
+<span><span class="va">max_change</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">name</span><span class="op">)</span> <span class="op">{</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_var_probe</span>, <span class="va">name</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="va">name</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="op">}</span></span>
 <span><span class="va">variance_probe</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  output <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"time coefficient"</span>, <span class="st">"time standard error"</span>, <span class="st">"slope variance ratio"</span><span class="op">)</span>,</span>
+<span>  output <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"time coefficient"</span>, <span class="st">"time standard error"</span>,</span>
+<span>             <span class="st">"slope variance ratio"</span><span class="op">)</span>,</span>
 <span>  largest_absolute_change <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>    <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_var_probe</span>, <span class="st">"coef:time"</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>    <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_var_probe</span>, <span class="st">"se_coef:time"</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>    <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_var_probe</span>, <span class="st">"lambda_slope"</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"lambda_slope"</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
+<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"coef:time"</span><span class="op">)</span>,</span>
+<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"se_coef:time"</span><span class="op">)</span>,</span>
+<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"lambda_slope"</span><span class="op">)</span></span>
 <span>  <span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span><span class="va">variance_probe</span>, largest_absolute_change <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">signif</a></span><span class="op">(</span><span class="va">largest_absolute_change</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span><span class="va">variance_probe</span>,</span>
+<span>            largest_absolute_change <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">signif</a></span><span class="op">(</span><span class="va">largest_absolute_change</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Output"</span>, <span class="st">"Largest absolute change"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <table class="table">
 <thead><tr class="header">
-<th align="left">output</th>
-<th align="right">largest_absolute_change</th>
+<th align="left">Output</th>
+<th align="right">Largest absolute change</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
@@ -530,7 +550,8 @@ contains residual variation with variance 0.0064 that is not included in
 <span>  <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">var</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="va">true_extra_residual_var</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">g_knownvar_unweighted</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span><span class="va">g_knownvar_unweighted</span> <span class="op">&lt;-</span></span>
+<span>  <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
 <span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
@@ -555,65 +576,75 @@ contains residual variation with variance 0.0064 that is not included in
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
+<span><span class="va">uw</span> <span class="op">&lt;-</span> <span class="va">g_knownvar_unweighted</span></span>
+<span><span class="va">kv</span> <span class="op">&lt;-</span> <span class="va">g_knownvar</span></span>
 <span><span class="va">knownvar_compare</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">g_knownvar</span><span class="op">)</span>,</span>
-<span>  unweighted_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar_unweighted</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  knownvar_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  unweighted_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar_unweighted</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  knownvar_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  mean_sampling_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar</span>, <span class="st">"sampling_var_mean"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  fitted_extra_residual_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_knownvar</span>, <span class="st">"vc_resid"</span><span class="op">)</span><span class="op">)</span></span>
+<span>  sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">kv</span><span class="op">)</span>,</span>
+<span>  unweighted_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">uw</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  knownvar_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  unweighted_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">uw</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  knownvar_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  mean_sampling_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"sampling_var_mean"</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  fitted_extra_residual_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"vc_resid"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="va">knownvar_compare</span>, digits <span class="op">=</span> <span class="fl">4</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
+<span><span class="co"># One row per quantity, one column per ROI.</span></span>
+<span><span class="va">kv_table</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/t.html" class="external-link">t</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix</a></span><span class="op">(</span><span class="va">knownvar_compare</span><span class="op">[</span><span class="op">-</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">kv_table</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">knownvar_compare</span><span class="op">$</span><span class="va">sample</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">rownames</a></span><span class="op">(</span><span class="va">kv_table</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
+<span>  <span class="st">"Time slope, unweighted"</span>, <span class="st">"Time slope, known variance"</span>,</span>
+<span>  <span class="st">"SE of slope, unweighted"</span>, <span class="st">"SE of slope, known variance"</span>,</span>
+<span>  <span class="st">"Mean sampling variance"</span>, <span class="st">"Fitted extra residual variance"</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="va">kv_table</span>, digits <span class="op">=</span> <span class="fl">4</span><span class="op">)</span></span></code></pre></div>
 <table class="table">
-<colgroup>
-<col width="6%">
-<col width="14%">
-<col width="13%">
-<col width="13%">
-<col width="11%">
-<col width="16%">
-<col width="24%">
-</colgroup>
 <thead><tr class="header">
-<th align="left">sample</th>
-<th align="right">unweighted_time</th>
-<th align="right">knownvar_time</th>
-<th align="right">unweighted_se</th>
-<th align="right">knownvar_se</th>
-<th align="right">mean_sampling_var</th>
-<th align="right">fitted_extra_residual_var</th>
+<th align="left"></th>
+<th align="right">ROI_1</th>
+<th align="right">ROI_2</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
-<td align="left">ROI_1</td>
+<td align="left">Time slope, unweighted</td>
 <td align="right">0.4543</td>
-<td align="right">0.4416</td>
-<td align="right">0.0443</td>
-<td align="right">0.0361</td>
-<td align="right">0.0053</td>
-<td align="right">0.0032</td>
+<td align="right">0.7234</td>
 </tr>
 <tr class="even">
-<td align="left">ROI_2</td>
-<td align="right">0.7234</td>
+<td align="left">Time slope, known variance</td>
+<td align="right">0.4416</td>
 <td align="right">0.7089</td>
+</tr>
+<tr class="odd">
+<td align="left">SE of slope, unweighted</td>
+<td align="right">0.0443</td>
 <td align="right">0.0666</td>
+</tr>
+<tr class="even">
+<td align="left">SE of slope, known variance</td>
+<td align="right">0.0361</td>
 <td align="right">0.0645</td>
+</tr>
+<tr class="odd">
+<td align="left">Mean sampling variance</td>
 <td align="right">0.0053</td>
+<td align="right">0.0053</td>
+</tr>
+<tr class="even">
+<td align="left">Fitted extra residual variance</td>
+<td align="right">0.0032</td>
 <td align="right">0.0062</td>
 </tr>
 </tbody>
 </table>
 <p>Both fits use exactly the same effect estimates. Their coefficients
 and standard errors differ because the known-variance fit recognizes
-that some observations are measured less precisely.
-<code>fitted_extra_residual_var</code> estimates the simulated 0.0064
-component; with a data set this small it need not recover that value
-exactly. A near-zero estimate in real data can mean either that the
-reported sampling variances explain the remaining observation-level
-variation or that the component is weakly identified.</p>
+that some observations are measured less precisely. The fitted extra
+residual variance (the <code>vc_resid</code> assay) estimates the
+simulated 0.0064 component; with a data set this small it need not
+recover that value exactly. A near-zero estimate in real data can mean
+either that the reported sampling variances explain the remaining
+observation-level variation or that the component is weakly
+identified.</p>
 <p>There are two important limits. First, <code>var</code> must contain
 strictly positive sampling variances on the squared scale of
 <code>beta</code>; if the input supplies a standard error, square it
@@ -742,79 +773,66 @@ classes or regions have genuinely different variance ratios.</p>
 <span>  pooled_se_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_pooled</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  voxelwise_se_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>  stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="va">theta_compare</span>,</span>
-<span>  digits <span class="op">=</span> <span class="fl">3</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <table class="table">
-<colgroup>
-<col width="5%">
-<col width="16%">
-<col width="19%">
-<col width="13%">
-<col width="16%">
-<col width="12%">
-<col width="15%">
-</colgroup>
 <thead><tr class="header">
-<th align="left">sample</th>
-<th align="right">pooled_lambda_slope</th>
-<th align="right">voxelwise_lambda_slope</th>
-<th align="right">pooled_vc_slope</th>
-<th align="right">voxelwise_vc_slope</th>
-<th align="right">pooled_se_time</th>
-<th align="right">voxelwise_se_time</th>
+<th align="left">Quantity</th>
+<th align="left">ROI</th>
+<th align="right">Pooled</th>
+<th align="right">Voxelwise</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
+<td align="left">Slope ratio λ</td>
 <td align="left">ROI_1</td>
-<td align="right">2.437</td>
-<td align="right">0.022</td>
-<td align="right">0.003</td>
-<td align="right">0.000</td>
-<td align="right">0.024</td>
-<td align="right">0.011</td>
+<td align="right">2.44</td>
+<td align="right">0.0221</td>
 </tr>
 <tr class="even">
+<td align="left"></td>
 <td align="left">ROI_2</td>
-<td align="right">2.437</td>
-<td align="right">5.493</td>
-<td align="right">0.013</td>
-<td align="right">0.025</td>
-<td align="right">0.050</td>
-<td align="right">0.068</td>
+<td align="right">2.44</td>
+<td align="right">5.49</td>
+</tr>
+<tr class="odd">
+<td align="left">Slope variance</td>
+<td align="left">ROI_1</td>
+<td align="right">0.00280</td>
+<td align="right">0.0000284</td>
+</tr>
+<tr class="even">
+<td align="left"></td>
+<td align="left">ROI_2</td>
+<td align="right">0.0126</td>
+<td align="right">0.0251</td>
+</tr>
+<tr class="odd">
+<td align="left">SE of time slope</td>
+<td align="left">ROI_1</td>
+<td align="right">0.0237</td>
+<td align="right">0.0106</td>
+</tr>
+<tr class="even">
+<td align="left"></td>
+<td align="left">ROI_2</td>
+<td align="right">0.0503</td>
+<td align="right">0.0676</td>
 </tr>
 </tbody>
 </table>
-<p>The pooled λ is identical across rows by construction. The absolute
+<p>The pooled λ is identical across ROIs by construction. The absolute
 pooled slope variance need not be identical because it is the shared λ
 multiplied by each ROI’s residual variance. Differences between the
-final two columns show the inferential consequence of the choice: the
-fitted covariance changes the GLS standard error, not merely a
-diagnostic variance map. With only six subjects, the voxelwise
+pooled and voxelwise standard errors show the inferential consequence of
+the choice: the fitted covariance changes the GLS standard error, not
+merely a diagnostic variance map. With only six subjects, the voxelwise
 covariance estimates in this toy example should be read as a sensitivity
 demonstration, not as trustworthy ROI-specific biology.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span><span class="va">bench_times</span>, elapsed <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="va">elapsed</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
-<table class="table">
-<thead><tr class="header">
-<th align="left">theta_mode</th>
-<th align="right">elapsed</th>
-</tr></thead>
-<tbody>
-<tr class="odd">
-<td align="left">pooled</td>
-<td align="right">0.009</td>
-</tr>
-<tr class="even">
-<td align="left">voxelwise</td>
-<td align="right">0.156</td>
-</tr>
-</tbody>
-</table>
+<p>Pooling also needs less optimization. In a hidden benchmark with 24
+ROIs and 10 subjects (see the vignette source), pooled fitting was
+roughly an order of magnitude faster than voxelwise fitting on the
+machine that built this page. Timings depend on the machine and the
+number of samples.</p>
 <p>Runtime is a practical reason to pool, but not a statistical
 justification. For a real analysis, start from the covariance assumption
 you can defend and then inspect sensitivity: compare coefficient and
@@ -832,7 +850,7 @@ more favorable mode is correct.</p>
 <p>If your <code>time</code>, visit order, or other repeated-measure
 annotations already live outside the long table, attach them explicitly
 with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</a></code>.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">contrast_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>time <span class="op">=</span> <span class="va">time</span>, row.names <span class="op">=</span> <span class="va">visits</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">g_attached</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sample"</span>, <span class="st">"subject"</span>, <span class="st">"contrast"</span>, <span class="st">"beta"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -855,12 +873,12 @@ with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</
 <span>    time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_attached</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
 <span>    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span>  <span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>, col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Time slope"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <table class="table">
 <thead><tr class="header">
-<th align="left">sample</th>
-<th align="right">time</th>
+<th align="left">ROI</th>
+<th align="right">Time slope</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
@@ -875,7 +893,7 @@ with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</
 </table>
 <p>If you only need a random intercept, use
 <code>method = "lmm:ri"</code> instead:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri"</span>,</span>
@@ -891,13 +909,14 @@ with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</
 <span>    lambda <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_ri</span>, <span class="st">"lambda"</span><span class="op">)</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
 <span>    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span>  <span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Time slope"</span>, <span class="st">"Intercept ratio λ"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <table class="table">
 <thead><tr class="header">
-<th align="left">sample</th>
-<th align="right">time</th>
-<th align="right">lambda</th>
+<th align="left">ROI</th>
+<th align="right">Time slope</th>
+<th align="right">Intercept ratio λ</th>
 </tr></thead>
 <tbody>
 <tr class="odd">

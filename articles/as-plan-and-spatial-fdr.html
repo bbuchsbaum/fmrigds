@@ -81,8 +81,9 @@ GDS objects.</p>
 <h2 id="sample-data">Sample data<a class="anchor" aria-label="anchor" href="#sample-data"></a>
 </h2>
 <p>We’ll use a small dataset with 6 ROIs, 4 subjects, and 1 contrast.
-ROIs 1–3 represent a “frontal” region with a genuine effect; ROIs 4–6
-represent an “occipital” region with little activation.</p>
+ROIs 1–3 represent a “frontal” region with a large effect (true mean 2);
+ROIs 4–6 represent an “occipital” region with a small effect (true mean
+0.1).</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g0</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/explain.html">explain</a></span><span class="op">(</span><span class="va">g0</span><span class="op">)</span></span>
@@ -93,14 +94,17 @@ represent an “occipital” region with little activation.</p>
 <span><span class="co">#&gt;   contrasts: 1 (c1)</span></span>
 <span><span class="co">#&gt;   assays: beta[location], var[variance]</span></span></code></pre></div>
 <div class="figure">
-<img src="as-plan-and-spatial-fdr_files/figure-html/data-overview-1.png" class="r-plt" alt="Per-subject betas for 6 ROIs. ROIs 1--3 (frontal) have a true effect around 2; ROIs 4--6 (occipital) are near zero." width="576"><p class="caption">
-Per-subject betas for 6 ROIs. ROIs 1–3 (frontal) have a true effect
-around 2; ROIs 4–6 (occipital) are near zero.
+<img src="as-plan-and-spatial-fdr_files/figure-html/data-overview-1.png" class="r-plt" alt="Strip plot of beta (x axis) for each ROI (rows), four dots per row, one per subject, with a vertical bar at the ROI mean. Top panel, frontal ROI_1 to ROI_3 in red: betas from 1.34 to 2.34, means 2.00, 1.95 and 2.13. Bottom panel, occipital ROI_4 to ROI_6 in blue: betas from -0.50 to 0.58, means 0.25, 0.24 and -0.01, near a grey reference line at zero." width="100%"><p class="caption">
+Frontal betas cluster around 2 (1.34 to 2.34); occipital betas scatter
+between -0.50 and 0.58 around a small positive mean (0.16). Each dot is
+one subject; the vertical bar marks the ROI mean.
 </p>
 </div>
-<p>The frontal ROIs cluster around 2 while the occipital ROIs hover near
-zero, just as we designed. A group model should find the frontal effect
-significant and the occipital effect not.</p>
+<p>The frontal ROIs cluster around 2. The occipital ROIs sit much lower,
+but their true mean is 0.1, not zero, and each beta has a small sampling
+variance (0.04). A fixed-effects group model will therefore find the
+frontal effect overwhelmingly significant and may also detect some of
+the small occipital effects.</p>
 </div>
 <div class="section level2">
 <h2 id="chaining-operations-on-realized-objects">Chaining operations on realized objects<a class="anchor" aria-label="anchor" href="#chaining-operations-on-realized-objects"></a>
@@ -112,8 +116,8 @@ keep chaining without going back to disk:</p>
 <code class="sourceCode R"><span><span class="co"># Reduce directly on a realized GDS</span></span>
 <span><span class="va">g_fe</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span><span class="va">g0</span>, method <span class="op">=</span> <span class="st">"fixed"</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">g_fe</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "Q"     </span></span>
-<span><span class="co">#&gt;  [9] "I2"     "n_eff"  "z"      "p"</span></span>
+<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"   </span></span>
+<span><span class="co">#&gt;  [8] "Q"      "I2"     "n_eff"  "z"      "p"</span></span>
 <span></span>
 <span><span class="co"># Chain reduce and post-hoc in one pipeline</span></span>
 <span><span class="va">g_bh</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span><span class="va">g0</span>, method <span class="op">=</span> <span class="st">"fixed"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -121,8 +125,8 @@ keep chaining without going back to disk:</p>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">g_bh</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "Q"     </span></span>
-<span><span class="co">#&gt;  [9] "I2"     "n_eff"  "z"      "p"      "q"</span></span></code></pre></div>
+<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"   </span></span>
+<span><span class="co">#&gt;  [8] "Q"      "I2"     "n_eff"  "z"      "p"      "q"</span></span></code></pre></div>
 <p>The group result now includes FDR-adjusted q-values alongside the
 standard meta-analytic outputs.</p>
 </div>
@@ -153,16 +157,14 @@ independently:</p>
 <span><span class="co">#&gt; [4,]  1.747859e-02</span></span>
 <span><span class="co">#&gt; [5,]  1.837006e-02</span></span>
 <span><span class="co">#&gt; [6,]  9.143923e-01</span></span></code></pre></div>
-<div class="figure">
-<img src="as-plan-and-spatial-fdr_files/figure-html/fdr-comparison-1.png" class="r-plt" alt="Raw p-values (left) and FDR-adjusted q-values (right). The dashed line marks 0.05." width="576"><p class="caption">
-Raw p-values (left) and FDR-adjusted q-values (right). The dashed line
-marks 0.05.
-</p>
-</div>
-<p>ROIs with strong effects (frontal, blue bars) remain significant
-after correction—their bars extend well above the 0.05 threshold (dashed
-line). The occipital ROIs (orange) have much weaker evidence and fall
-below the threshold after adjustment.</p>
+<p>All three frontal ROIs remain significant after correction by a very
+wide margin (q &lt; 1e-80). The occipital effects are small, but with a
+fixed-effects standard error of 0.1 two of them are still detectable:
+ROI_4 and ROI_5 have BH q-values of 0.017 and 0.018, below the 0.05
+threshold. Only ROI_6 (p = 0.91) is not significant, before or after
+adjustment, so BH moves no ROI across the 0.05 line. ROI_6 has the same
+true effect (0.1) as its occipital neighbours, but its four observed
+betas average -0.01, so on its own it carries no evidence.</p>
 </div>
 <div class="section level2">
 <h2 id="spatial-fdr">Spatial FDR<a class="anchor" aria-label="anchor" href="#spatial-fdr"></a>
@@ -205,16 +207,85 @@ and ROIs 4–6 to region 2 (“occipital”):</p>
 useful when you expect effects to cluster spatially—as they typically do
 in neuroimaging.</p>
 <div class="figure">
-<img src="as-plan-and-spatial-fdr_files/figure-html/spatial-vs-standard-1.png" class="r-plt" alt="Standard BH correction (left) versus spatial FDR (right). Spatial FDR assigns a single q-value per region." width="576"><p class="caption">
-Standard BH correction (left) versus spatial FDR (right). Spatial FDR
-assigns a single q-value per region.
+<img src="as-plan-and-spatial-fdr_files/figure-html/fdr-comparison-1.png" class="r-plt" alt="Dot plot on a log-scale x axis from 1e-4 to 1 with a dashed line at 0.05. Frontal ROI_1 to ROI_3 are compact rows, each with a single arrow at the left edge and the note that all three values are below 1e-80 (raw p 2.2e-89, 1.8e-84 and 5.1e-101; BH q 6.7e-89, 3.6e-84 and 3.1e-100; spatial q 3.1e-100 for all three). Occipital ROI_4 to ROI_6 each have three stacked marks: raw p, BH q and spatial q. ROI_4: p 0.012, BH q 0.017, spatial q 0.023. ROI_5: p 0.015, BH q 0.018, spatial q 0.023. ROI_6: p 0.91 and BH q 0.91, right of the line, then spatial q 0.023, left of the line, joined by an orange line." width="100%"><p class="caption">
+Raw p (open circle), BH q (blue) and spatial FDR q (red) for each ROI on
+one log axis. BH moves no ROI across the 0.05 line. Spatial FDR gives
+each region one q-value: ROI_4 and ROI_5 move from BH q 0.017 and 0.018
+to 0.023, and ROI_6, which has no individual evidence (p = 0.91),
+receives the occipital region’s q = 0.023 and passes. Every frontal p
+and q is below 1e-80, far off the axis, and is drawn as one arrow per
+ROI; the table below gives all exact values.
 </p>
 </div>
-<p>Notice that within each region, the spatial FDR q-values are
-identical—the algorithm operates on groups, not individual tests.
-Spatial FDR can be more powerful than standard BH when the spatial
-grouping reflects real biological structure, because combining evidence
-across neighbouring locations strengthens the signal.</p>
+<table class="table">
+<caption>Raw p, BH q and spatial FDR q for each ROI (two significant
+digits).</caption>
+<thead><tr class="header">
+<th align="left">ROI</th>
+<th align="left">Region</th>
+<th align="right">p</th>
+<th align="right">BH q</th>
+<th align="right">Spatial FDR q</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td align="left">ROI_1</td>
+<td align="left">Frontal</td>
+<td align="right">2.2e-89</td>
+<td align="right">6.7e-89</td>
+<td align="right">3.1e-100</td>
+</tr>
+<tr class="even">
+<td align="left">ROI_2</td>
+<td align="left">Frontal</td>
+<td align="right">1.8e-84</td>
+<td align="right">3.6e-84</td>
+<td align="right">3.1e-100</td>
+</tr>
+<tr class="odd">
+<td align="left">ROI_3</td>
+<td align="left">Frontal</td>
+<td align="right">5.1e-101</td>
+<td align="right">3.1e-100</td>
+<td align="right">3.1e-100</td>
+</tr>
+<tr class="even">
+<td align="left">ROI_4</td>
+<td align="left">Occipital</td>
+<td align="right">0.012</td>
+<td align="right">0.017</td>
+<td align="right">0.023</td>
+</tr>
+<tr class="odd">
+<td align="left">ROI_5</td>
+<td align="left">Occipital</td>
+<td align="right">0.015</td>
+<td align="right">0.018</td>
+<td align="right">0.023</td>
+</tr>
+<tr class="even">
+<td align="left">ROI_6</td>
+<td align="left">Occipital</td>
+<td align="right">0.91</td>
+<td align="right">0.91</td>
+<td align="right">0.023</td>
+</tr>
+</tbody>
+</table>
+<p>Within each region the spatial FDR q-values are identical: the
+algorithm tests regions, not individual ROIs. The occipital region as a
+whole carries real evidence (Simes p = 0.023, driven by ROI_4 and
+ROI_5), so every occipital ROI receives that q-value, including ROI_6,
+whose own p-value is 0.91. In this simulation that is a gain: ROI_6
+shares the region’s small true effect, which BH misses because its
+observed mean happens to be -0.01. The q-value cannot tell the
+difference, though. A spatial FDR q-value is a statement about the
+region (“this region contains signal”), not evidence that each member
+ROI is active; a truly null ROI in the same region would be reported
+with the same q = 0.023. Spatial FDR gains power when the grouping
+matches real structure, because evidence pooled across neighbouring
+locations strengthens the signal. Check the per-ROI p-values before
+interpreting any single location.</p>
 <div class="section level3">
 <h3 id="requirements-for-spatial-fdr">Requirements for spatial FDR<a class="anchor" aria-label="anchor" href="#requirements-for-spatial-fdr"></a>
 </h3>

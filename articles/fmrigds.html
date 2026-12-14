@@ -224,19 +224,17 @@ steps:</p>
 <span><span class="co">#&gt;           [,1]</span></span>
 <span><span class="co">#&gt; [1,] 0.7333333</span></span>
 <span><span class="co">#&gt; [2,] 0.9666667</span></span></code></pre></div>
-<div class="figure">
-<img src="fmrigds_files/figure-html/quick-example-plot-1.png" class="r-plt" alt="Group-level effect estimates pooled across three subjects." width="576"><p class="caption">
-Group-level effect estimates pooled across three subjects.
-</p>
-</div>
 <p>The <code>|&gt;</code> operator (called the “pipe”) passes the output
 of one step as the input to the next, so you can read the pipeline left
 to right: load the data, reduce across subjects, then compute.</p>
 <p>The result is a group-level GDS containing a single “meta” subject.
 The <code><a href="../reference/assay.html">assay()</a></code> function extracts a specific assay by name.
 Here, <code>beta</code> holds the group-level effect estimates: one
-value per ROI, pooled across all three subjects. The error bars show the
-standard error of the pooled estimate.</p>
+value per ROI, pooled across all three subjects. The <code>var</code>
+assay holds the variance of each pooled estimate, and its square root is
+the standard error: ROI_1 pools to 0.73 (SE 0.12) and ROI_2 to 0.97 (SE
+0.17). The <a href="#random-effects">random-effects section</a> plots
+these intervals next to their random-effects counterparts.</p>
 </div>
 <div class="section level2">
 <h2 id="building-and-inspecting-a-plan">Building and inspecting a plan<a class="anchor" aria-label="anchor" href="#building-and-inspecting-a-plan"></a>
@@ -274,7 +272,7 @@ adds a step to the plan without running anything:</p>
 <span><span class="co">#&gt;     1. derive</span></span>
 <span><span class="co">#&gt;     2. reduce:fixed</span></span>
 <span><span class="co">#&gt;     3. posthoc</span></span></code></pre></div>
-<p>The plan now has four steps. When you are ready,
+<p>The plan now lists three steps after the source. When you are ready,
 <code><a href="../reference/compute.html">compute()</a></code> runs them all:</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="va">plan</span><span class="op">)</span></span>
@@ -316,14 +314,6 @@ contrasts</strong>: 2 ROIs, 3 subjects, 1 contrast.</p>
 <div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g0</span>, <span class="st">"beta"</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] 2 3 1</span></span></code></pre></div>
-<div class="figure">
-<img src="fmrigds_files/figure-html/explore-heatmap-1.png" class="r-plt" alt="Effect estimates (beta) for each ROI and subject." width="576"><p class="caption">
-Effect estimates (beta) for each ROI and subject.
-</p>
-</div>
-<p>Each cell shows the effect estimate for one ROI in one subject. In a
-real study with hundreds of ROIs, you would see spatial patterns emerge
-across the heatmap.</p>
 <p>You can also query the axis labels directly:</p>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/subjects.html">subjects</a></span><span class="op">(</span><span class="va">g0</span><span class="op">)</span></span>
@@ -360,7 +350,27 @@ or exporting to other tools), use <code><a href="../reference/gds_to_tibble.html
 <span><span class="co">#&gt; 5  ROI_1  sub-03    faces  0.7 0.04</span></span>
 <span><span class="co">#&gt; 6  ROI_2  sub-03    faces  0.9 0.09</span></span></code></pre></div>
 <p>Each row is one observation: one sample, one subject, one contrast,
-with columns for each assay.</p>
+with columns for each assay. That shape plots directly with ggplot2.
+Attach ggplot2 with <code>exclude = "derive"</code>: ggplot2 also
+exports a function called <code><a href="../reference/derive.html">derive()</a></code>, and loading it after
+fmrigds would otherwise mask the fmrigds verb.</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://ggplot2.tidyverse.org" class="external-link">ggplot2</a></span>, exclude <span class="op">=</span> <span class="st">"derive"</span><span class="op">)</span> <span class="co"># keep fmrigds::derive()</span></span>
+<span></span>
+<span><span class="va">tidy</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds_to_tibble.html">gds_to_tibble</a></span><span class="op">(</span><span class="va">g0</span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/ggplot.html" class="external-link">ggplot</a></span><span class="op">(</span><span class="va">tidy</span>, <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span><span class="va">sample</span>, <span class="va">beta</span>, group <span class="op">=</span> <span class="va">subject</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_path.html" class="external-link">geom_line</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_point.html" class="external-link">geom_point</a></span><span class="op">(</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/geom_text.html" class="external-link">geom_text</a></span><span class="op">(</span><span class="fu"><a href="https://ggplot2.tidyverse.org/reference/aes.html" class="external-link">aes</a></span><span class="op">(</span>label <span class="op">=</span> <span class="va">subject</span><span class="op">)</span>,</span>
+<span>            data <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/subset.html" class="external-link">subset</a></span><span class="op">(</span><span class="va">tidy</span>, <span class="va">sample</span> <span class="op">==</span> <span class="st">"ROI_2"</span><span class="op">)</span>, hjust <span class="op">=</span> <span class="op">-</span><span class="fl">0.3</span><span class="op">)</span> <span class="op">+</span></span>
+<span>  <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/labs.html" class="external-link">labs</a></span><span class="op">(</span>x <span class="op">=</span> <span class="cn">NULL</span>, y <span class="op">=</span> <span class="st">"Beta (faces)"</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<img src="fmrigds_files/figure-html/tidy-plot-1.png" class="r-plt" alt="Slopegraph of beta for ROI_1 and ROI_2, one line per subject, labelled at the right: sub-01 0.50 to 0.80, sub-02 1.00 to 1.20, sub-03 0.70 to 0.90. Every line rises." width="100%"><p class="caption">
+ROI_2 has the larger effect in every subject. Each line joins one
+subject’s ROI_1 and ROI_2 betas from the table printed by assay() above.
+</p>
+</div>
 </div>
 </div>
 <div class="section level2">
@@ -369,7 +379,7 @@ with columns for each assay.</p>
 <p>First-level outputs often include only some statistics. For example,
 you might have betas and variances but not t-statistics. The
 <code><a href="../reference/derive.html">derive()</a></code> verb fills in the gaps automatically.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_derived</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/derive.html">derive</a></span><span class="op">(</span><span class="st">"t"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
@@ -380,14 +390,16 @@ you might have betas and variances but not t-statistics. The
 existing <code>beta</code> and <code>var</code> assays using the formula
 <code>t = beta / sqrt(var)</code>.</p>
 <div class="figure">
-<img src="fmrigds_files/figure-html/derive-plot-1.png" class="r-plt" alt="Relationship between effect estimates and derived t-statistics." width="576"><p class="caption">
-Relationship between effect estimates and derived t-statistics.
+<img src="fmrigds_files/figure-html/derive-plot-1.png" class="r-plt" alt="Scatter of derived t against beta for six observations, with two rays from the origin: t = beta / 0.2 for ROI_1 and t = beta / 0.3 for ROI_2. Every point lies exactly on its ROI's ray." width="100%"><p class="caption">
+Each ROI’s t-statistics lie on a ray through the origin whose slope is
+1/SE. ROI_1 (var 0.04) has the steeper ray, so a smaller beta can give a
+larger t than in ROI_2 (var 0.09).
 </p>
 </div>
-<p>ROIs with larger effects <em>and</em> smaller variances produce
-higher t-statistics. The <code><a href="../reference/derive.html">derive()</a></code> verb resolves
-dependencies automatically—if you ask for <code>"z"</code> but only have
-<code>beta</code> and <code>var</code>, it will first derive
+<p>At a fixed variance, t grows in proportion to beta; at a fixed beta,
+the smaller variance gives the larger t. The <code><a href="../reference/derive.html">derive()</a></code> verb
+resolves dependencies automatically—if you ask for <code>"z"</code> but
+only have <code>beta</code> and <code>var</code>, it will first derive
 <code>t</code>, then convert to <code>z</code>.</p>
 <p>Here are the available derivations:</p>
 <table class="table">
@@ -444,7 +456,7 @@ quantity but no standard error—a beta, standardized effect, AUC
 contrast, or another scalar map—fit an unweighted model. Map the value
 column to the GDS <code>beta</code> assay, which is the response slot
 used by the group-model reducers:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">effect_only</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
 <span>  sample <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI_1"</span>, <span class="st">"ROI_2"</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
 <span>  subject <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sub-01"</span>, <span class="st">"sub-02"</span>, <span class="st">"sub-03"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">2</span><span class="op">)</span>,</span>
@@ -452,7 +464,8 @@ used by the group-model reducers:</p>
 <span>  effect_size <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.5</span>, <span class="fl">0.8</span>, <span class="fl">1.0</span>, <span class="fl">1.2</span>, <span class="fl">0.7</span>, <span class="fl">0.9</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">g_effect</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">effect_only</span>, effect_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>beta <span class="op">=</span> <span class="st">"effect_size"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span><span class="va">g_effect</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">effect_only</span>,</span>
+<span>                effect_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>beta <span class="op">=</span> <span class="st">"effect_size"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/group_ols.html">one_sample</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
@@ -467,8 +480,11 @@ used by the group-model reducers:</p>
 <code>reduce(method = "perm:onesample")</code> for the sign-flip
 permutation path. If your effect size has a valid sampling standard
 error, ingest it as <code>se</code>, derive <code>var</code>, and use a
-meta-analytic reducer instead, for example
-<code>gds(data, effect_cols = list(beta = "effect_size", se = "se")) |&gt; derive("var") |&gt; reduce("random")</code>.</p>
+meta-analytic reducer instead, for example:</p>
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">data</span>, effect_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>beta <span class="op">=</span> <span class="st">"effect_size"</span>, se <span class="op">=</span> <span class="st">"se"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="../reference/derive.html">derive</a></span><span class="op">(</span><span class="st">"var"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span><span class="st">"random"</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="z-t-or-p-summary-statistics">z, t, or p summary statistics<a class="anchor" aria-label="anchor" href="#z-t-or-p-summary-statistics"></a>
@@ -476,7 +492,7 @@ meta-analytic reducer instead, for example
 <p>When you have test statistics rather than effects, combine evidence
 directly. For z-scores, name the input assay explicitly and use
 Stouffer’s method:</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">z_only</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span></span>
 <span>  <span class="va">effect_only</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sample"</span>, <span class="st">"subject"</span>, <span class="st">"contrast"</span><span class="op">)</span><span class="op">]</span>,</span>
 <span>  z <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1.5</span>, <span class="fl">2.0</span>, <span class="fl">2.1</span>, <span class="fl">2.4</span>, <span class="fl">1.8</span>, <span class="fl">2.2</span><span class="op">)</span></span>
@@ -501,7 +517,7 @@ Stouffer’s method:</p>
 <p>A t-statistic needs its degrees of freedom before it can be
 calibrated as a z-score. Once both columns are present, the rest of the
 path is the same:</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">t_only</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span></span>
 <span>  <span class="va">z_only</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sample"</span>, <span class="st">"subject"</span>, <span class="st">"contrast"</span><span class="op">)</span><span class="op">]</span>,</span>
 <span>  t <span class="op">=</span> <span class="va">z_only</span><span class="op">$</span><span class="va">z</span>,</span>
@@ -531,21 +547,21 @@ matters.</p>
 <p>A fixed-effects model assumes that every subject shares the same true
 effect. It pools estimates using inverse-variance weighting—subjects
 with more precise estimates (smaller variance) get more weight:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_fe</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span>method <span class="op">=</span> <span class="st">"fixed"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">g_fe</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "Q"     </span></span>
-<span><span class="co">#&gt;  [9] "I2"     "n_eff"  "z"      "p"</span></span></code></pre></div>
+<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"   </span></span>
+<span><span class="co">#&gt;  [8] "Q"      "I2"     "n_eff"  "z"      "p"</span></span></code></pre></div>
 <p>The result contains the pooled <code>beta</code>, its
 <code>var</code>, derived <code>z</code> and <code>p</code> values, and
 diagnostic assays like <code>cochran_q</code> (a test of whether the
 effect really is the same across subjects). Notice that
 <code><a href="../reference/subjects.html">subjects()</a></code> now returns <code>"meta"</code> instead of
 individual subject names:</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/subjects.html">subjects</a></span><span class="op">(</span><span class="va">g_fe</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] "meta"</span></span></code></pre></div>
 </div>
@@ -556,26 +572,35 @@ individual subject names:</p>
 common in fMRI), a random-effects model is more appropriate. It
 estimates both the average effect and the between-subject
 variability:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_re</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span>method <span class="op">=</span> <span class="st">"random"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">g_re</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "tau2"  </span></span>
-<span><span class="co">#&gt;  [9] "Q"      "I2"     "n_eff"  "z"      "p"</span></span></code></pre></div>
+<span><span class="co">#&gt;  [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"   </span></span>
+<span><span class="co">#&gt;  [8] "tau2"   "Q"      "I2"     "n_eff"  "z"      "p"</span></span></code></pre></div>
 <p>The additional <code>tau2</code> assay estimates between-subject
 variance at each sample location. When <code>tau2</code> is large,
 subjects disagree about the effect size at that location.</p>
 <div class="figure">
-<img src="fmrigds_files/figure-html/reduce-compare-1.png" class="r-plt" alt="Fixed- vs random-effects group estimates. Error bars show standard errors." width="576"><p class="caption">
-Fixed- vs random-effects group estimates. Error bars show standard
-errors.
+<img src="fmrigds_files/figure-html/reduce-compare-1.png" class="r-plt" alt="Dot-and-interval plot comparing fixed- and random-effects group betas per ROI. ROI_1: both 0.73, SE 0.12 fixed versus 0.15 random. ROI_2: both 0.97 with SE 0.17." width="100%"><p class="caption">
+Random effects widen the interval only where subjects disagree. For
+ROI_1 (tau2 &gt; 0) the random-effects SE is larger; for ROI_2 tau2 is 0
+and the two models give identical estimates and intervals. Points are
+pooled betas; lines span ±1 standard error.
 </p>
 </div>
-<p>Random-effects standard errors are wider because they account for
-between-subject variability in addition to within-subject measurement
-error.</p>
+<p>With the default Wald inference, random-effects standard errors are
+never narrower than fixed-effects ones, because they add the
+between-subject variance <code>tau2</code> to each subject’s measurement
+error. (The Hartung–Knapp option,
+<code>options = list(inference = "HK")</code>, rescales the variance by
+a factor that can be below 1, so its SE can be narrower.) Here that
+matters only for ROI_1, where <code>tau2</code> = 0.023 widens the SE
+from 0.115 to 0.145. For ROI_2 the estimated <code>tau2</code> is
+exactly 0, so the random-effects model reduces to the fixed-effects
+model and both report the same estimate and standard error.</p>
 </div>
 <div class="section level3">
 <h3 id="meta-regression">Meta-regression<a class="anchor" aria-label="anchor" href="#meta-regression"></a>
@@ -583,7 +608,7 @@ error.</p>
 <p>You can include subject-level covariates (e.g., age, group
 membership) in the group model. First attach the covariates with
 <code><a href="../reference/with_col_data.html">with_col_data()</a></code>, then specify a formula:</p>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">covariates</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
 <span>  age <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">25</span>, <span class="fl">32</span>, <span class="fl">28</span><span class="op">)</span>,</span>
 <span>  row.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sub-01"</span>, <span class="st">"sub-02"</span>, <span class="st">"sub-03"</span><span class="op">)</span></span>
@@ -612,7 +637,7 @@ where every ROI or voxel shares the same observation layout and the same
 fixed/random design. The repeated measure lives on the contrast axis,
 and its metadata can be extracted directly from a stacked long
 table:</p>
-<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">subjects_rm</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"sub-"</span>, <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"%02d"</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">4</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">visits_rm</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pre"</span>, <span class="st">"mid"</span>, <span class="st">"post"</span><span class="op">)</span></span>
 <span><span class="va">time_rm</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span></span>
@@ -650,12 +675,15 @@ table:</p>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="fu"><a href="../reference/assays.html">assays</a></span><span class="op">(</span><span class="va">g_rm</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;  [1] "sigma2"                 "vc_intercept"           "vc_resid"              </span></span>
-<span><span class="co">#&gt;  [4] "sampling_var_mean"      "df_res"                 "logLik"                </span></span>
-<span><span class="co">#&gt;  [7] "converged"              "vc_slope"               "vc_cov_intercept_slope"</span></span>
-<span><span class="co">#&gt; [10] "corr_intercept_slope"   "coef:(Intercept)"       "se_coef:(Intercept)"   </span></span>
-<span><span class="co">#&gt; [13] "t_coef:(Intercept)"     "p_coef:(Intercept)"     "df_coef:(Intercept)"   </span></span>
-<span><span class="co">#&gt; [16] "coef:time"              "se_coef:time"           "t_coef:time"           </span></span>
+<span><span class="co">#&gt;  [1] "sigma2"                 "vc_intercept"          </span></span>
+<span><span class="co">#&gt;  [3] "vc_resid"               "sampling_var_mean"     </span></span>
+<span><span class="co">#&gt;  [5] "df_res"                 "logLik"                </span></span>
+<span><span class="co">#&gt;  [7] "converged"              "vc_slope"              </span></span>
+<span><span class="co">#&gt;  [9] "vc_cov_intercept_slope" "corr_intercept_slope"  </span></span>
+<span><span class="co">#&gt; [11] "coef:(Intercept)"       "se_coef:(Intercept)"   </span></span>
+<span><span class="co">#&gt; [13] "t_coef:(Intercept)"     "p_coef:(Intercept)"    </span></span>
+<span><span class="co">#&gt; [15] "df_coef:(Intercept)"    "coef:time"             </span></span>
+<span><span class="co">#&gt; [17] "se_coef:time"           "t_coef:time"           </span></span>
 <span><span class="co">#&gt; [19] "p_coef:time"            "df_coef:time"</span></span></code></pre></div>
 <p>The fixed-effect outputs follow the same <code>coef:*</code>,
 <code>se_coef:*</code>, <code>t_coef:*</code>, and <code>p_coef:*</code>
@@ -692,7 +720,7 @@ intentionally narrower than <code>lmer()</code>.</p>
 ROIs, thousands of voxels), some will appear significant by chance.
 Post-hoc corrections control the false discovery rate.</p>
 <p>Add a correction step with <code><a href="../reference/posthoc.html">posthoc()</a></code>:</p>
-<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_fdr</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span>method <span class="op">=</span> <span class="st">"fixed"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/posthoc.html">posthoc</a></span><span class="op">(</span><span class="st">"fdr:bh"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -735,7 +763,7 @@ tests; see <code><a href="../articles/as-plan-and-spatial-fdr.html">vignette("as
 <p>The <code><a href="../reference/write_out.html">write_out()</a></code> verb saves results as part of the
 pipeline. It runs transparently—the data passes through to the next
 step, and a copy is written to the path you specify:</p>
-<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">out_csv</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span>fileext <span class="op">=</span> <span class="st">".csv"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -750,12 +778,15 @@ step, and a copy is written to the path you specify:</p>
 <span><span class="co">#&gt;   assays: beta[location], var[variance], beta_g[?], var_g[?], se_g[?], z_g[?], p_g[?], Q[?], I2[?], n_eff[n_eff], z[z], p[p]</span></span>
 <span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/read.table.html" class="external-link">read.csv</a></span><span class="op">(</span><span class="va">out_csv</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;   sample subject contrast      beta        var    beta_g      var_g      se_g</span></span>
-<span><span class="co">#&gt; 1  ROI_1    meta    faces 0.7333333 0.01333333 0.7333333 0.01333333 0.1154701</span></span>
-<span><span class="co">#&gt; 2  ROI_2    meta    faces 0.9666667 0.03000000 0.9666667 0.03000000 0.1732051</span></span>
-<span><span class="co">#&gt;        z_g          p_g        Q        I2 n_eff        z            p</span></span>
-<span><span class="co">#&gt; 1 6.350853 2.141243e-10 3.166667 0.3684211     3 6.350853 2.141243e-10</span></span>
-<span><span class="co">#&gt; 2 5.581053 2.390673e-08 0.962963 0.0000000     3 5.581053 2.390673e-08</span></span></code></pre></div>
+<span><span class="co">#&gt;   sample subject contrast      beta        var    beta_g      var_g</span></span>
+<span><span class="co">#&gt; 1  ROI_1    meta    faces 0.7333333 0.01333333 0.7333333 0.01333333</span></span>
+<span><span class="co">#&gt; 2  ROI_2    meta    faces 0.9666667 0.03000000 0.9666667 0.03000000</span></span>
+<span><span class="co">#&gt;        se_g      z_g          p_g        Q        I2 n_eff        z</span></span>
+<span><span class="co">#&gt; 1 0.1154701 6.350853 2.141243e-10 3.166667 0.3684211     3 6.350853</span></span>
+<span><span class="co">#&gt; 2 0.1732051 5.581053 2.390673e-08 0.962963 0.0000000     3 5.581053</span></span>
+<span><span class="co">#&gt;              p</span></span>
+<span><span class="co">#&gt; 1 2.141243e-10</span></span>
+<span><span class="co">#&gt; 2 2.390673e-08</span></span></code></pre></div>
 <p>Supported formats:</p>
 <table class="table">
 <thead><tr class="header">
@@ -793,7 +824,7 @@ spatial structure, axis tables, registered map families, metadata, and
 provenance records. The current reader restores the supported GDS data
 model; it does not promise that every arbitrary custom metadata field
 will be reconstructed by every fmrigds version.</p>
-<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb25"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">tmp</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span>method <span class="op">=</span> <span class="st">"fixed"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/write_out.html">write_out</a></span><span class="op">(</span><span class="st">"group_results.h5"</span>, format <span class="op">=</span> <span class="st">"h5"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -816,7 +847,7 @@ LatentNeuroVec.</p>
 per contrast, spread across a directory tree. The
 <code><a href="../reference/image_catalog.html">image_catalog()</a></code> function discovers and organises these
 files automatically:</p>
-<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb26"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Discover all NIfTI files under a study directory</span></span>
 <span><span class="va">catalog</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/image_catalog.html">image_catalog</a></span><span class="op">(</span></span>
 <span>  root <span class="op">=</span> <span class="st">"study_dir"</span>,</span>
