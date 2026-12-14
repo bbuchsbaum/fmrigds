@@ -28,13 +28,19 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE,
   eval = FALSE
 )
+options(width = 72)
 ```
 
 ```{r albers-classes, echo=FALSE, results='asis', eval=TRUE}

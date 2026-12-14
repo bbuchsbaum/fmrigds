@@ -28,14 +28,22 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
+# ggplot2 also exports derive(); exclude it so the fmrigds verb stays visible
+if (has_ggplot) library(ggplot2, exclude = "derive")
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE,
   fig.width = 6,
   fig.height = 4
 )
+options(width = 72)
 library(fmrigds)
 set.seed(42)
 ```
@@ -153,17 +161,36 @@ assay(g, "beta")[c(3, 7), , 1]
 
 Now ROI_3 and ROI_7 each have one subject with missing data.
 
-```{r na-pattern-plot, echo = FALSE, fig.cap = "Data availability across ROIs and subjects. Grey cells indicate missing values.", fig.height = 3.5}
+```{r na-facts, include = FALSE}
+na_cells <- which(is.na(assay(g, "beta")[, , 1]), arr.ind = TRUE)
+stopifnot(
+  length(assay(g, "beta")[, , 1]) == 40,
+  nrow(na_cells) == 2,
+  identical(unname(na_cells[order(na_cells[, 1]), , drop = FALSE]),
+            matrix(c(3L, 7L, 1L, 2L), ncol = 2))
+)
+```
+
+```{r na-pattern-plot, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 2.4, fig.cap = "Two of the 40 ROI-by-subject cells are missing: ROI_3 for sub-01 and ROI_7 for sub-02. Light cells hold data; marked cells are NA.", fig.alt = "Grid of 10 ROIs (columns numbered 1 to 10) by 4 subjects. All cells are light grey except ROI_3 for sub-01 and ROI_7 for sub-02, which are marked NA in orange."}
 mat <- assay(g, "beta")[, , 1]
-avail <- !is.na(mat)
-par(mar = c(4, 5, 3, 1))
-image(seq_len(ncol(avail)), seq_len(nrow(avail)), t(avail),
-      col = c("grey80", "#5B8DBE"), xlab = "Subject", ylab = "",
-      axes = FALSE, main = "Data availability")
-axis(1, at = seq_len(ncol(avail)), labels = subjects(g), las = 1, cex.axis = 0.9)
-axis(2, at = seq_len(nrow(avail)), labels = paste0("ROI_", 1:10), las = 1, cex.axis = 0.8)
-legend("topright", fill = c("#5B8DBE", "grey80"), legend = c("Present", "Missing"),
-       bty = "n", cex = 0.85)
+avail_df <- data.frame(
+  roi     = factor(rep(paste0("ROI_", 1:10), times = ncol(mat)),
+                   levels = paste0("ROI_", 1:10)),
+  subject = factor(rep(subjects(g), each = nrow(mat)), levels = rev(subjects(g))),
+  missing = as.vector(is.na(mat))
+)
+
+ggplot(avail_df, aes(roi, subject)) +
+  geom_tile(aes(fill = missing), colour = "white", linewidth = 1.2) +
+  geom_text(aes(label = "NA"), data = subset(avail_df, missing),
+            colour = "white", fontface = "bold", size = 3.8) +
+  scale_fill_manual(values = c(`FALSE` = "grey92", `TRUE` = "#D74A21"),
+                    guide = "none") +
+  scale_x_discrete(position = "top",
+                   labels = function(x) sub("ROI_", "", x)) +
+  labs(x = "ROI", y = NULL) +
+  theme(panel.grid.major = element_blank(), axis.line.x = element_blank(),
+        axis.ticks = element_blank())
 ```
 
 ### Intersection mask (the default)
@@ -185,7 +212,8 @@ remaining 8 ROIs all have complete data.
 The intersection rule can be wasteful when you have many subjects---one
 missing subject out of 50 would discard the location entirely. The
 `"threshold"` rule is more permissive: it keeps a location if the fraction
-of non-missing values exceeds a threshold you choose.
+of non-missing values is at least the threshold you choose (`>=`, so a
+location exactly at the threshold is kept).
 
 ```{r mask-threshold}
 # Keep ROIs where at least 75% of values are non-missing
@@ -198,16 +226,29 @@ explain(g_thresh)
 With a 75% threshold, ROI_3 and ROI_7 both survive: each has 3 out of 4
 subjects present (75%), which meets the cutoff.
 
-```{r mask-compare, echo = FALSE, fig.cap = "Number of ROIs retained under different masking strategies.", fig.height = 3}
+```{r mask-compare, echo = FALSE}
 n_orig <- nrow(assay(g, "beta"))
 n_inter <- nrow(assay(g_masked, "beta"))
 n_thresh <- nrow(assay(g_thresh, "beta"))
-counts <- c(Original = n_orig, Intersection = n_inter, `Threshold (75%)` = n_thresh)
-par(mar = c(4, 5, 3, 1))
-bp <- barplot(counts, col = c("#7CAE7A", "#5B8DBE", "#D4A04A"), border = NA,
-        ylab = "Number of ROIs", main = "Effect of masking strategy",
-        ylim = c(0, max(counts) * 1.15))
-text(bp, counts + 0.3, labels = counts, cex = 1.1, font = 2)
+# Guards for the prose and table caption.
+present_frac <- rowMeans(!is.na(assay(g, "beta")[, , 1]))
+stopifnot(
+  n_orig == 10, n_inter == 8, n_thresh == 10,
+  !any(c("ROI_3", "ROI_7") %in% dimnames(assay(g_masked, "beta"))[[1]]),
+  all(present_frac[c(3, 7)] == 0.75),
+  ncol(assay(g, "beta")) == 4
+)
+knitr::kable(
+  data.frame(
+    Strategy = c("No mask", "Intersection", "Threshold"),
+    Rule = c("---", "all 4 subjects present", "at least 75% of subjects present"),
+    `ROIs kept` = c(n_orig, n_inter, n_thresh),
+    `ROIs dropped` = n_orig - c(n_orig, n_inter, n_thresh),
+    check.names = FALSE
+  ),
+  align = "llrr",
+  caption = "Intersection masking drops the two ROIs with one missing subject; the 75% threshold keeps all 10."
+)
 ```
 
 Intersection masking is conservative---it discards any ROI with even one
@@ -234,8 +275,8 @@ high_signal <- function(arrays) {
   rowMeans(arrays$beta, na.rm = TRUE) > 0.5
 }
 
-g_custom <- mask(g, MaskPolicy(rule = "custom", custom = high_signal)) |>
-  compute()
+custom_policy <- MaskPolicy(rule = "custom", custom = high_signal)
+g_custom <- mask(g, custom_policy) |> compute()
 
 dim(assay(g_custom, "beta"))
 ```
@@ -284,8 +325,9 @@ k <- 5       # number of latent components
 n_sub <- 3   # number of subjects
 n_con <- 2   # number of contrasts
 
-betas_lat <- array(rnorm(k * n_sub * n_con), dim = c(k, n_sub, n_con))
-vars_lat  <- array(runif(k * n_sub * n_con, 0.01, 0.1), dim = c(k, n_sub, n_con))
+n_cells <- k * n_sub * n_con
+betas_lat <- array(rnorm(n_cells), dim = c(k, n_sub, n_con))
+vars_lat  <- array(runif(n_cells, 0.01, 0.1), dim = c(k, n_sub, n_con))
 
 # Define the native and target spaces
 native_space <- space_basis(k, basis_name = "native_pca")
@@ -324,6 +366,10 @@ rotations <- setNames(
 dim(rotations[[1]])
 ```
 
+```{r rotation-facts, include = FALSE}
+stopifnot(identical(dim(rotations[[1]]), c(5L, 5L)))
+```
+
 Each matrix is `k x k` (5 x 5 here). Multiplying a subject's data by
 their rotation matrix maps them from native coordinates into group
 coordinates.
@@ -358,21 +404,58 @@ g_aligned <- align(g_latent, alignment) |> compute()
 explain(g_aligned)
 ```
 
-```{r align-plot, echo = FALSE, fig.cap = "Betas before (native space) and after (group space) alignment for subject 1, condition 1.", fig.height = 3.5}
+```{r align-plot-data, include = FALSE}
 before <- betas_lat[, 1, 1]
 after  <- assay(g_aligned, "beta")[, 1, 1]
-par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
-barplot(before, names.arg = paste0("C", 1:k), col = "#D4A04A", border = NA,
-        main = "Before (native)", ylab = "Beta", ylim = range(c(before, after)) * 1.2)
-barplot(after, names.arg = paste0("C", 1:k), col = "#5B8DBE", border = NA,
-        main = "After (group)", ylab = "Beta", ylim = range(c(before, after)) * 1.2)
+norm_before <- sqrt(sum(before^2))
+norm_after  <- sqrt(sum(after^2))
+stopifnot(isTRUE(all.equal(norm_before, norm_after)))
+f3 <- function(x) sprintf("%.3f", x)
+cap_align <- sprintf(paste0(
+  "Rotation rewrites every coordinate but keeps the vector's length ",
+  "(Euclidean norm): %s before and %s after. Subject 1, condition 1, on one beta ",
+  "scale. Components are not paired across panels: C1 in the native basis ",
+  "is a different axis from C1 in the group basis."),
+  f3(norm_before), f3(norm_after))
+alt_align <- sprintf(paste0(
+  "Two side-by-side lollipop panels on a shared y axis: five native-basis ",
+  "betas for subject 1 (left, red) and five group-basis betas after ",
+  "rotation (right, blue). Each panel is annotated with the vector length, ",
+  "%s on the left and %s on the right."), f3(norm_before), f3(norm_after))
+```
+
+```{r align-plot, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 3.2, fig.cap = cap_align, fig.alt = alt_align}
+basis_lab <- c("Native basis (before align)", "Group basis (after align)")
+align_df <- data.frame(
+  component = rep(paste0("C", seq_len(k)), 2),
+  beta      = c(before, after),
+  basis     = factor(rep(basis_lab, each = k), levels = basis_lab)
+)
+norm_df <- data.frame(
+  basis = factor(basis_lab, levels = basis_lab),
+  label = paste("length", f3(c(norm_before, norm_after)))
+)
+
+ggplot(align_df, aes(component, beta, colour = basis)) +
+  geom_hline(yintercept = 0, colour = "grey55", linewidth = 0.4) +
+  geom_segment(aes(xend = component, y = 0, yend = beta), linewidth = 0.9) +
+  geom_point(size = 2.6) +
+  geom_text(aes(x = -Inf, y = Inf, label = label), data = norm_df,
+            hjust = -0.08, vjust = 1.2, size = 3.8) +
+  facet_wrap(~basis, nrow = 1, scales = "fixed") +
+  scale_colour_manual(values = setNames(c("#AE1703", "#1F4E79"), basis_lab),
+                      guide = "none") +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.14))) +
+  labs(x = "Latent component (within each basis)", y = "Beta")
 ```
 
 After alignment, the space descriptor has changed from `native_pca` to
 `group_pca`. Every subject's data has been rotated through their respective
 matrix, and variances have been propagated through the rotation
-automatically. The component loadings change because the coordinate axes
-have been remapped.
+automatically. The individual coordinates change because the axes have
+been remapped, but a rotation preserves length: the subject's beta vector
+has norm `r sprintf("%.3f", norm_before)` before and
+`r sprintf("%.3f", norm_after)` after.
 
 ### Alignment followed by group analysis
 
@@ -452,20 +535,43 @@ W[3, 7:10] <- 1/4   # occipital = mean of ROI 7-10
 target <- space_parcels(c("frontal", "parietal", "occipital"))
 ```
 
-```{r map-to-diagram, echo = FALSE, fig.cap = "The mapping matrix aggregates 10 fine-grained ROIs into 3 broader brain regions.", fig.height = 3}
-par(mar = c(4, 6, 3, 1))
-image(seq_len(ncol(W)), seq_len(nrow(W)), t(W),
-      col = c("white", "#5B8DBE"), axes = FALSE,
-      xlab = "Source ROI", ylab = "",
-      main = "Mapping matrix W")
-axis(1, at = 1:10, labels = paste0("ROI_", 1:10), las = 2, cex.axis = 0.7)
-axis(2, at = 1:3, labels = c("frontal", "parietal", "occipital"), las = 1, cex.axis = 0.9)
-abline(h = 1.5, lty = 2, col = "grey60")
-abline(h = 2.5, lty = 2, col = "grey60")
+```{r map-to-facts, include = FALSE}
+stopifnot(
+  isTRUE(all.equal(rowSums(W), rep(1, 3))),
+  isTRUE(all.equal(W[3, 7:10], rep(1/4, 4))),
+  isTRUE(all.equal(c(W[1, 1:3], W[2, 4:6]), rep(1/3, 6)))
+)
 ```
 
-Each coloured cell indicates a non-zero weight. ROIs 1--3 map to
-"frontal", 4--6 to "parietal", and 7--10 to "occipital".
+```{r map-to-diagram, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 2.3, fig.cap = "W averages 10 ROIs (columns, numbered 1 to 10) into 3 regions: weight 1/3 for each of the three frontal and three parietal ROIs, 1/4 for each of the four occipital ROIs. Blank cells are 0; every row sums to 1.", fig.alt = "Heat map of the 3 by 10 mapping matrix W. Frontal row: 1/3 at ROI_1 to ROI_3. Parietal row: 1/3 at ROI_4 to ROI_6. Occipital row: 1/4 at ROI_7 to ROI_10. Other cells are 0."}
+region_names <- c("frontal", "parietal", "occipital")
+w_df <- data.frame(
+  region = factor(rep(region_names, times = ncol(W)), levels = rev(region_names)),
+  roi    = factor(rep(1:10, each = nrow(W)), levels = 1:10),
+  weight = as.vector(W)
+)
+w_df$label <- ifelse(w_df$weight == 0, "",
+                     paste0("1/", round(1 / pmax(w_df$weight, 1e-12))))
+row_sums <- data.frame(region = factor(region_names, levels = rev(region_names)),
+                       total = rowSums(W))
+
+ggplot(w_df, aes(roi, region)) +
+  geom_tile(aes(fill = weight), colour = "grey85", linewidth = 0.4) +
+  geom_text(aes(label = label), colour = "white", fontface = "bold", size = 3.8) +
+  geom_text(aes(x = 10.65, label = sprintf("sum = %g", total)), data = row_sums,
+            hjust = 0, size = 3.6, colour = "grey35") +
+  scale_fill_gradient(low = "white", high = "#AE1703", limits = c(0, 1/3),
+                      guide = "none") +
+  scale_x_discrete(position = "top", expand = expansion(add = c(0.5, 1.6))) +
+  coord_cartesian(clip = "off") +
+  labs(x = "Source ROI", y = NULL) +
+  theme(panel.grid.major = element_blank(), axis.line.x = element_blank(),
+        axis.ticks = element_blank())
+```
+
+Shaded cells are the non-zero weights. ROIs 1--3 map to "frontal", 4--6 to
+"parietal", and 7--10 to "occipital"; the occipital weights are lighter
+(1/4 rather than 1/3) because that region averages four ROIs.
 
 ### Applying the transformation
 
@@ -486,15 +592,45 @@ explain(g_regions)
 assay(g_regions, "beta")
 ```
 
-```{r map-to-result, echo = FALSE, fig.cap = "Effect estimates before (10 ROIs) and after (3 regions) spatial aggregation, for subject 1.", fig.height = 3.5}
+```{r map-to-result-data, include = FALSE}
 b_src <- assay(g_clean, "beta")[, 1, 1]
 b_tgt <- assay(g_regions, "beta")[, 1, 1]
-par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
-barplot(b_src, names.arg = paste0("R", 1:10), col = "#7CAE7A", border = NA,
-        main = "10 ROIs (source)", ylab = "Beta", las = 2, cex.names = 0.8)
-barplot(b_tgt, names.arg = c("frontal", "parietal", "occipital"),
-        col = "#5B8DBE", border = NA,
-        main = "3 regions (target)", ylab = "Beta", las = 2, cex.names = 0.8)
+region_names <- c("frontal", "parietal", "occipital")
+region_of <- region_names[apply(W, 2, function(col) which(col > 0))]
+src_df <- data.frame(
+  roi    = factor(paste0("ROI_", 1:10), levels = paste0("ROI_", 1:10)),
+  region = factor(region_of, levels = region_names),
+  beta   = b_src
+)
+tgt_df <- data.frame(region = factor(region_names, levels = region_names),
+                     beta = b_tgt)
+# Each stem runs from the region's mapped value to a source ROI, so its
+# length is that ROI's deviation from the mean; within a region the
+# deviations sum to zero.
+src_df$mapped <- b_tgt[as.integer(src_df$region)]
+dev_sum <- tapply(src_df$beta - src_df$mapped, src_df$region, sum)
+strip_lab <- setNames(sprintf("%s (mean %.2f)", region_names, b_tgt),
+                      region_names)
+# Guards for the caption and alt text.
+stopifnot(
+  isTRUE(all.equal(unname(b_tgt), as.vector(tapply(b_src, src_df$region, mean)))),
+  isTRUE(all.equal(round(unname(b_tgt), 2), c(1.48, 1.06, 1.21))),
+  all(abs(dev_sum) < 1e-12)
+)
+```
+
+```{r map-to-result, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 3.4, fig.cap = "Each region's mapped beta is the mean of its source ROIs. Subject 1: the blue line in each panel is the region's beta after map_to(); red points are the source ROIs, and each grey stem is that ROI's deviation from the mapped value. Within a region the deviations above and below the line cancel.", fig.alt = "Dot plot of subject 1's betas for 10 source ROIs, numbered 1 to 10, in three panels (frontal ROIs 1-3, parietal 4-6, occipital 7-10), each panel as wide as its number of ROIs, with a horizontal blue line per panel at the mapped region beta (frontal 1.48, parietal 1.06, occipital 1.21, also printed in the panel titles) and a grey stem from that line to each ROI's point."}
+ggplot(src_df, aes(roi, beta)) +
+  geom_hline(yintercept = 0, colour = "grey55", linewidth = 0.4) +
+  geom_hline(aes(yintercept = beta), data = tgt_df,
+             colour = "#1F4E79", linewidth = 0.9) +
+  geom_segment(aes(xend = roi, y = mapped, yend = beta), colour = "grey60",
+               linewidth = 0.6) +
+  geom_point(colour = "#AE1703", size = 2.6) +
+  facet_grid(~region, scales = "free_x", space = "free_x",
+             labeller = as_labeller(strip_lab)) +
+  scale_x_discrete(labels = function(x) sub("ROI_", "", x)) +
+  labs(x = "Source ROI", y = "Beta (subject 1)")
 ```
 
 Each target region now holds the average of its source ROIs. The variances
@@ -512,7 +648,8 @@ correlations, you can provide a covariance function:
 # Default: independent variances
 map_to(g, target, mapping, uncertainty = UncertaintyRule("independent"))
 
-# Correlated variances: provide a function that returns the covariance matrix
+# Correlated variances: supply a function that returns the covariance
+# matrix
 map_to(g, target, mapping, uncertainty = UncertaintyRule(
   "cov_provider",
   cov_provider = my_cov_function
@@ -634,7 +771,7 @@ sp_basis
 sp_voxel <- space_voxel(
   dim         = c(3, 3, 3),
   affine      = diag(4),
-  mask_bitmap = array(c(rep(TRUE, 10), rep(FALSE, 17)), dim = c(3, 3, 3)),
+  mask_bitmap = array(rep(c(TRUE, FALSE), c(10, 17)), dim = c(3, 3, 3)),
   storage     = "packed"
 )
 sp_voxel

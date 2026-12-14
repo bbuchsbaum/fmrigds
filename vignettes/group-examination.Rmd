@@ -27,14 +27,20 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE,
   fig.width = 8,
   fig.height = 5
 )
+options(width = 72)
 library(fmrigds)
 set.seed(20260805)
 ```
@@ -163,13 +169,111 @@ stopifnot(
 
 ## How do you read the action plane?
 
-The default plot keeps surprise and influence on separate axes. The dashed
-lines show the configured absolute review gates. Point opacity records the
-split-feature stability estimate. Only subjects that meet a gate receive a
-label; all subjects remain in the result.
+The default plot keeps surprise and influence on separate axes, with one panel
+per contrast on shared scales. The dashed lines show the configured absolute
+review gates, named where they meet the panel edge. A filled point marks a
+subject under review. It is labelled with
+the source of that status (surprise, influence, or data validity) in the
+panels that show the reason, so a subject flagged for surprise in one contrast
+is filled but unlabelled in the other. The most influential subject is also
+labelled, in grey. All subjects remain in the result. In your session each
+`plot()` call also draws a title and a provenance footnote; the figures on this
+page omit both, and their captions carry the footnote's content.
 
-```{r action-plane, fig.cap="The action plane separates model surprise from influence on the patient-control estimand."}
+```{r figure-facts, include=FALSE}
+gates <- exam$config$control$review
+screening <- exam$estimand_data[exam$estimand_data$ranking_stage == "screening", ]
+over_surprise <- exam$contrast_data[
+  exam$contrast_data$surprise_energy >= gates$surprise$energy_threshold,
+]
+quality_subjects <- exam$subject_data$subject[
+  exam$subject_data$review_source %in% "quality"
+]
+plotted_energy <- 100 * sum(exam$embedding$explained_energy[1:2])
+isolated <- exam$embedding$coordinates$subject[
+  which.max(abs(exam$embedding$coordinates$dimension1))
+]
+screening_mode <- unique(screening$mode)
+eligible <- range(c(screening$eligible_n, exam$contrast_data$surprise_eligible_n))
+sketch_energy <- 100 * exam$embedding$captured_energy
+lowest_gain <- exam$contrast_data[which.min(exam$contrast_data$zero_intercept_gain), ]
+top_influence <- screening[which.max(screening$influence_energy), ]
+gain_spread <- tapply(
+  abs(exam$contrast_data$zero_intercept_gain - 1), exam$contrast_data$contrast, max
+)
+flat_contrast <- names(which.min(gain_spread))
+flat_gain <- range(
+  exam$contrast_data$zero_intercept_gain[exam$contrast_data$contrast == flat_contrast]
+)
+# The captions below use fixed words around computed numbers; stop the build
+# if the numbers no longer support them.
+stopifnot(
+  nrow(over_surprise) == 1L, # "the only point past the surprise gate"
+  max(screening$influence_energy, na.rm = TRUE) <
+    gates$influence$energy_threshold, # "no subject reaches the influence gate"
+  length(quality_subjects) >= 1L, # "under review for data validity"
+  !over_surprise$subject %in% quality_subjects,
+  lowest_gain$zero_intercept_gain < 0, # "negative gain"
+  max(gain_spread[flat_contrast]) < 0.1, # "near white"
+  identical(screening_mode, "tau2_fixed_full"), # "analytic deletion ... fixed"
+  eligible[1L] == eligible[2L] # "all N of M features"
+)
+# The package figures carry a title, subtitle and provenance footnote for
+# standalone use; on this page the HTML caption replaces them.
+page_figure <- function(plot) {
+  plot + ggplot2::labs(title = NULL, subtitle = NULL, caption = NULL)
+}
+fig_cap_action <- sprintf(
+  paste(
+    "%s in %s is the only point past the surprise gate (%.2f against %s);",
+    "no subject reaches the influence gate of %s (the largest influence is",
+    "%s in %s, %.2f). %s is under review for data validity, not for its",
+    "position. Filled points are under review, labelled where the panel",
+    "shows the reason; shape marks acquisition site. Influence here is the",
+    "analytic deletion screen, with heterogeneity (\u03c4\u00b2) held at the",
+    "full-data fit, computed over %d of %d features."
+  ),
+  over_surprise$subject,
+  over_surprise$contrast,
+  over_surprise$surprise_energy,
+  format(gates$surprise$energy_threshold),
+  format(gates$influence$energy_threshold),
+  top_influence$subject,
+  top_influence$contrast,
+  top_influence$influence_energy,
+  paste(quality_subjects, collapse = ", "),
+  as.integer(eligible[1L]),
+  as.integer(n_sample)
+)
+fig_cap_geometry <- sprintf(
+  paste(
+    "%s sits apart from the cohort along the first residual dimension;",
+    "the two plotted dimensions capture %.1f%% of model-adjusted residual energy,",
+    "and the full rank-%d sketch captures %.1f%%. Both axes use the same units;",
+    "filled points are under review."
+  ),
+  isolated, plotted_energy, as.integer(exam$embedding$sketch_rank), sketch_energy
+)
+fig_cap_heatmap <- sprintf(
+  paste(
+    "Rows are subjects ordered by review priority, highest at top.",
+    "%s's %s map has negative gain (%.2f, dark blue): it runs against the",
+    "model's expectation. Every %s gain lies between %.2f and %.2f, so that",
+    "column is near white. Surprise and influence cells are grey ranks, which",
+    "show order but not size; both colour scales apply to both contrasts."
+  ),
+  lowest_gain$subject, lowest_gain$contrast, lowest_gain$zero_intercept_gain,
+  flat_contrast, flat_gain[1L], flat_gain[2L]
+)
+```
+
+```{r action-plane-call, eval=FALSE}
 plot(exam, group_by = "site")
+```
+
+```{r action-plane, echo=FALSE, eval=has_ggplot, fig.width=6.5, fig.height=4.2, fig.cap=fig_cap_action, fig.alt="Scatter plots of model surprise against group influence, one panel per contrast, with dashed review gates named at the panel edges and labelled subjects."}
+page_figure(plot(exam, group_by = "site")) +
+  ggplot2::labs(y = "Group influence\n(capped deletion-statistic energy)")
 ```
 
 A point on the right has a large externally predictive residual pattern after
@@ -198,19 +302,31 @@ stopifnot(
 
 The embedding summarizes model-adjusted residual patterns. It can reveal a
 stable subgroup, a site-associated gradient, or an isolated pattern, but it is
-not a clustering result. The caption reports how much residual energy the
-retained dimensions capture, and opacity reports stability under deterministic
-feature splits.
+not a clustering result. The axis labels give the share of residual energy on
+each plotted dimension, and the caption gives the energy captured by the full
+sketch. Each subject's coordinate stability under deterministic
+feature splits is in `exam$embedding$coordinates$stability`.
 
-```{r residual-geometry, fig.cap="Low-rank geometry of signed, model-adjusted predictive residuals."}
+```{r residual-geometry-call, eval=FALSE}
 plot(exam, type = "embedding", group_by = "site")
+```
+
+```{r residual-geometry, echo=FALSE, eval=has_ggplot, fig.width=6.5, fig.height=3.4, fig.cap=fig_cap_geometry, fig.alt="Subjects placed on the first two dimensions of the model-adjusted residual geometry, with subjects under review filled and labelled."}
+page_figure(plot(exam, type = "embedding", group_by = "site"))
 ```
 
 The heatmap keeps contrast-specific surprise, signed map gain, and
 estimand-specific influence visible without collapsing them into one score.
+Surprise and influence appear as ranks among subjects on a grey scale; map
+gain keeps its own signed scale, centred on a gain of 1, and each gain cell
+prints its value.
 
-```{r diagnostic-heatmap, fig.width=9, fig.height=4.5, fig.cap="Subject summaries across contrasts and the requested estimand."}
+```{r diagnostic-heatmap-call, eval=FALSE}
 plot(exam, type = "heatmap")
+```
+
+```{r diagnostic-heatmap, echo=FALSE, eval=has_ggplot, fig.width=6.5, fig.height=5.8, fig.cap=fig_cap_heatmap, fig.alt="Heatmap of subjects (rows, in review-priority order, highest at top) by diagnostic (columns) for each contrast; map-gain cells print their values."}
+page_figure(plot(exam, type = "heatmap"))
 ```
 
 ## How do you inspect one retained subject?
@@ -225,8 +341,40 @@ selected_subject <- exam$config$retained_subjects[1]
 selected_subject
 ```
 
-```{r selected-subject, fig.width=9, fig.height=7, fig.cap="Linked profiles for one retained subject."}
+```{r selected-facts, include=FALSE}
+selected_row <- exam$subject_data[exam$subject_data$subject == selected_subject, ]
+selected_order <- c(
+  "data validity" = selected_row$quality_percentile,
+  "model surprise" = selected_row$surprise_percentile,
+  "group influence" = selected_row$influence_percentile
+)
+selected_top <- names(which.max(selected_order))
+stopifnot(
+  identical(selected_row$review_status, "none"), # "is not under review"
+  !selected_subject %in% exam$subject_data$subject[
+    exam$subject_data$review_status == "review"
+  ]
+)
+fig_cap_selected <- sprintf(
+  paste(
+    "Profiles for retained subject %s across the %d features. %s is not",
+    "under review: it meets no absolute criterion and is retained as a",
+    "high-priority case (its highest relative ordering is on %s). The expected, residual and",
+    "change rows come from an exact refit that re-estimates heterogeneity.",
+    "The bottom row is the change in the group statistic when the subject is",
+    "removed (full fit minus fit without the subject), so positive values",
+    "mean the subject raises the statistic."
+  ),
+  selected_subject, as.integer(n_sample), selected_subject, selected_top
+)
+```
+
+```{r selected-subject-call, eval=FALSE}
 plot(exam, subject = selected_subject)
+```
+
+```{r selected-subject, echo=FALSE, eval=has_ggplot, fig.width=6.5, fig.height=4.8, fig.cap=fig_cap_selected, fig.alt="Line profiles of observed, expected, residual, and deletion-change values across features for one subject and both contrasts."}
+page_figure(plot(exam, subject = selected_subject))
 ```
 
 For a random-effects model, the opening ranking uses analytic deletion with
@@ -277,7 +425,7 @@ font, image, script, or stylesheet dependency.
 ```{r write-report}
 report_file <- file.path(tempdir(), "fmrigds-group-examination-report.html")
 write_report(exam, report_file, overwrite = TRUE)
-report_file
+basename(report_file)
 ```
 
 The examination and the population fit remain separate branches. Compute the
