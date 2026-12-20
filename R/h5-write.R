@@ -70,7 +70,7 @@ write_gds_h5 <- function(gds,
   assays_group <- g$create_group("assays")
   on.exit(assays_group$close(), add = TRUE, after = FALSE)
   dims <- dim(assays(gds)[[1]])
-  chunk <- c(min(1024, dims[1]), 1, 1)
+  chunk <- c(min(1024L, dims[1L]), min(32L, dims[2L]), min(8L, dims[3L]))
   for (name in names(assays(gds))) {
     ds <- assays_group$create_dataset(name, assays(gds)[[name]], chunk_dims = chunk)
     ds$close()

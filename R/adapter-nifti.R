@@ -253,14 +253,12 @@ register_nifti_adapter <- function() {
   # grid: same dimensions and (within tolerance) the same affine. Headers are
   # cheap to read, so check them all up front instead of failing (or silently
   # mis-registering voxels) at read time.
+  affine <- neuroim2::trans(meta)
   .nifti_check_grids(
     c(handle$files_beta, handle$files_se, handle$files_var, handle$files_t),
     ref_dims = dim_all,
-    ref_affine = neuroim2::trans(meta)
+    ref_affine = affine
   )
-
-  # Read image object (NeuroVol/NeuroVec/NeuroHyperVec depending on source ndim)
-  first_img <- .nifti_read_image(files1[1], dim_all = dim_all)
 
   # Load mask from separate file if provided via ... arguments
   # Otherwise create a full mask (all voxels included)
@@ -277,7 +275,7 @@ register_nifti_adapter <- function() {
       stop("mask must be a file path or NeuroVol object", call. = FALSE)
     }
 
-    .check_mask_affine(neuroim2::trans(meta), neuroim2::trans(neuroim2::space(mask_vol)))
+    .check_mask_affine(affine, neuroim2::trans(neuroim2::space(mask_vol)))
     # Convert to logical bitmap (1 = included, 0 = excluded)
     mask_bitmap <- as.array(mask_vol) > 0
     if (!identical(as.integer(dim(mask_bitmap))[1:3], spatial_dim) || length(dim(mask_bitmap)) != 3L) {
@@ -306,10 +304,6 @@ register_nifti_adapter <- function() {
     )
   }
   contrasts <- .nifti_contrast_labels(handle$contrasts, n_contrasts)
-
-  # Extract affine transformation from neuroim2 NeuroSpace
-  nspace <- neuroim2::space(first_img)
-  affine <- neuroim2::trans(nspace)
 
   space <- space_voxel(
     dim = spatial_dim,

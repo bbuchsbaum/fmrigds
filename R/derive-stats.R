@@ -112,7 +112,10 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
 
   dims <- dim(var_source)
   n_target <- nrow(M)
-  df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  var_flat <- matrix(var_source, nrow = dims[1L], ncol = n_jk)
+  df_flat <- matrix(df_source, nrow = dims[1L], ncol = n_jk)
+  df_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   row_at <- .map_rows(M)
   for (i in seq_len(n_target)) {
@@ -120,20 +123,18 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
     idx <- row$idx
     if (!length(idx)) next
     w <- row$w
-
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        s2 <- var_source[idx, j, k]
-        df <- df_source[idx, j, k]
-        numerator <- (sum((w^2) * s2))^2
-        denominator <- sum((w^4) * (s2^2) / df)
-        if (is.finite(numerator) && is.finite(denominator) && denominator > 0) {
-          df_out[i, j, k] <- numerator / denominator
-        }
-      }
+    w2 <- w^2
+    w4 <- w2^2
+    s2 <- var_flat[idx, , drop = FALSE]
+    df_sub <- df_flat[idx, , drop = FALSE]
+    numerator <- (drop(crossprod(w2, s2)))^2
+    denominator <- drop(crossprod(w4, (s2^2) / df_sub))
+    ok <- is.finite(numerator) & is.finite(denominator) & denominator > 0
+    if (any(ok)) {
+      df_out[i, ok] <- numerator[ok] / denominator[ok]
     }
   }
-  df_out
+  array(df_out, dim = c(n_target, dims[2L], dims[3L]))
 }
 
 .shared_model_df <- function(map, df_source) {

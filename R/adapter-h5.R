@@ -38,7 +38,11 @@ register_h5_adapter <- function() {
       call. = FALSE
     )
   }
-  list(file = hdf5r::H5File$new(source, mode = mode), path = source)
+  list(
+    file = hdf5r::H5File$new(source, mode = mode),
+    path = source,
+    cache = new.env(parent = emptyenv())
+  )
 }
 
 .h5_probe <- function(handle, ...) {
@@ -145,22 +149,41 @@ register_h5_adapter <- function() {
                      block = NULL,
                      ...) {
   h5 <- handle$file
-  assays_group <- h5$open("/gds/assays")
-  on.exit(assays_group$close())
+  cache <- handle$cache %||% new.env(parent = emptyenv())
   first_path <- paste0("/gds/assays/", assays[[1]])
-  dims <- .h5_dataset_dims(h5, first_path)
+  dims <- cache$dims %||% {
+    d <- .h5_dataset_dims(h5, first_path)
+    cache$dims <- d
+    d
+  }
   samples_idx <- .normalize_block_index(block$sample %||% NULL, dims[1], "sample")
   subject_idx <- .normalize_block_index(block$subject %||% NULL, dims[2], "subject")
   contrast_idx <- .normalize_block_index(block$contrast %||% NULL, dims[3], "contrast")
   index <- list(samples_idx, subject_idx, contrast_idx)
-  subjects <- as.character(.h5_read_dataset(h5, "/gds/axes/subjects"))[subject_idx]
-  contrasts <- as.character(.h5_read_dataset(h5, "/gds/axes/contrasts"))[contrast_idx]
-  sample_labels <- if (.h5_safe_exists(h5, "/gds/space/parcels/labels")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/parcels/labels"))[samples_idx]
-  } else if (.h5_safe_exists(h5, "/gds/space/sample_labels/labels")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))[samples_idx]
-  } else if (.h5_safe_exists(h5, "/gds/space/voxel/mask_idx")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/voxel/mask_idx"))[samples_idx]
+
+  if (is.null(cache$subjects)) {
+    cache$subjects <- as.character(.h5_read_dataset(h5, "/gds/axes/subjects"))
+  }
+  if (is.null(cache$contrasts)) {
+    cache$contrasts <- as.character(.h5_read_dataset(h5, "/gds/axes/contrasts"))
+  }
+  if (!isTRUE(cache$sample_labels_loaded)) {
+    cache$all_sample_labels <- if (.h5_safe_exists(h5, "/gds/space/parcels/labels")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/parcels/labels"))
+    } else if (.h5_safe_exists(h5, "/gds/space/sample_labels/labels")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))
+    } else if (.h5_safe_exists(h5, "/gds/space/voxel/mask_idx")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/voxel/mask_idx"))
+    } else {
+      NULL
+    }
+    cache$sample_labels_loaded <- TRUE
+  }
+
+  subjects <- cache$subjects[subject_idx]
+  contrasts <- cache$contrasts[contrast_idx]
+  sample_labels <- if (!is.null(cache$all_sample_labels)) {
+    cache$all_sample_labels[samples_idx]
   } else {
     as.character(samples_idx)
   }

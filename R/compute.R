@@ -52,6 +52,31 @@ compute <- function(x,
 
   probe <- plan$source$probe
   .check_source_axes(plan, handle)
+
+  # Push a safe leading sample-only subset_axis node into read_block when the
+  # caller did not specify `block` and the adapter natively supports sample
+  # blocks (e.g. HDF5, memory, tabular), avoiding full-dataset reads for small
+  # subsets while keeping provenance and digest unchanged.
+  pushed_leading_sample <- FALSE
+  exec_nodes_plan <- plan
+  if (is.null(block) && is.null(assays) &&
+      isTRUE(adapter$capabilities$sample_blocks) &&
+      length(plan$nodes) >= 1L &&
+      identical(plan$nodes[[1L]]$op, "subset_axis") &&
+      !is.null(plan$nodes[[1L]]$sample) &&
+      is.null(plan$nodes[[1L]]$subject) &&
+      is.null(plan$nodes[[1L]]$contrast)) {
+    cand <- tryCatch(
+      .coerce_index(plan$nodes[[1L]]$sample, probe$space, probe$dims[["sample"]]),
+      error = function(e) NULL
+    )
+    if (!is.null(cand) && length(cand) > 0L && !anyDuplicated(cand)) {
+      block <- list(sample = cand)
+      exec_nodes_plan$nodes <- plan$nodes[-1L]
+      pushed_leading_sample <- TRUE
+    }
+  }
+
   # Adapters without axis block pushdown must be sliced here. Never
   # guess whether a full-length permutation was honoured from its length.
   read_block <- block
@@ -124,9 +149,9 @@ compute <- function(x,
   # row_data to the samples actually read so they stay aligned with the arrays.
   init <- .block_initial_axes(plan, arrays, block)
 
-  execution_plan <- plan
+  execution_plan <- exec_nodes_plan
   if (!is.null(block$subject)) {
-    execution_plan <- .bind_block_options(plan, subjects_in)
+    execution_plan <- .bind_block_options(exec_nodes_plan, subjects_in)
   }
   node_result <- .apply_plan_nodes(
     arrays,
@@ -241,7 +266,7 @@ compute <- function(x,
     gds$metadata <- add_provenance_node(gds$metadata, node$op, params)
   }
   plan_digest <- digest_plan(plan)
-  gds$metadata$provenance$digest <- if (length(block)) {
+  gds$metadata$provenance$digest <- if (length(block) && !pushed_leading_sample) {
     digest::digest(list(plan = plan_digest, block = block), algo = "xxhash64")
   } else plan_digest
 

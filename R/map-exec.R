@@ -144,21 +144,21 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
   z_arr <- arrays[["z"]]
   dims <- dim(z_arr)
   n_target <- nrow(map)
-  z_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  z_flat <- matrix(z_arr, nrow = dims[1L], ncol = n_jk)
+  z_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   for (i in seq_len(n_target)) {
     row <- row_at(i)
     w <- row$w
     idx <- row$idx
+    if (!length(idx)) next
     denom <- sum(w^2)
     if (denom <= 0) next
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        z_out[i, j, k] <- sum(w * z_arr[idx, j, k]) / sqrt(denom)
-      }
-    }
+    z_out[i, ] <- drop(crossprod(w, z_flat[idx, , drop = FALSE])) / sqrt(denom)
   }
 
+  z_out <- array(z_out, dim = c(n_target, dims[2L], dims[3L]))
   arrays$z <- z_out
   arrays$p <- 2 * stats::pnorm(-abs(z_out))
   arrays
@@ -172,34 +172,27 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
   p_arr <- arrays[["p"]]
   dims <- if (has_z) dim(z_arr) else dim(p_arr)
   n_target <- nrow(map)
-  chi_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  log_p_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  log_p_flat <- if (has_z) {
+    matrix(log(2) + stats::pnorm(-abs(z_arr), log.p = TRUE), nrow = dims[1L], ncol = n_jk)
+  } else {
+    matrix(log(p_arr), nrow = dims[1L], ncol = n_jk)
+  }
+  chi_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
+  df_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   for (i in seq_len(n_target)) {
     idx <- row_at(i)$idx
     if (!length(idx)) next
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        if (has_z) {
-          # Work on the log scale so far-tail z values do not underflow to
-          # p = 0 (which would make chi2 infinite).
-          log_p <- log(2) + stats::pnorm(-abs(z_arr[idx, j, k]), log.p = TRUE)
-        } else {
-          log_p <- log(p_arr[idx, j, k])
-        }
-        chi <- -2 * sum(log_p)
-        df_val <- 2 * length(log_p)
-        chi_out[i, j, k] <- chi
-        df_out[i, j, k] <- df_val
-        log_p_out[i, j, k] <- stats::pchisq(chi, df_val, lower.tail = FALSE, log.p = TRUE)
-      }
-    }
+    chi_out[i, ] <- -2 * colSums(log_p_flat[idx, , drop = FALSE])
+    df_out[i, ] <- 2 * length(idx)
   }
 
-  arrays$chi2 <- chi_out
-  arrays$df <- df_out
-  arrays$p <- exp(log_p_out)
-  arrays$z <- stats::qnorm(log_p_out - log(2), lower.tail = FALSE, log.p = TRUE)
+  log_p_out <- stats::pchisq(chi_out, df_out, lower.tail = FALSE, log.p = TRUE)
+  out_dim <- c(n_target, dims[2L], dims[3L])
+  arrays$chi2 <- array(chi_out, dim = out_dim)
+  arrays$df <- array(df_out, dim = out_dim)
+  arrays$p <- array(exp(log_p_out), dim = out_dim)
+  arrays$z <- array(stats::qnorm(log_p_out - log(2), lower.tail = FALSE, log.p = TRUE), dim = out_dim)
   arrays
 }

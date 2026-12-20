@@ -61,22 +61,25 @@ LmmRiStats lmm_ri_stats(const arma::mat& Y, const arma::mat& X, const int n_repe
   const double lam = std::max(lambda, 0.0);
   const double a = (lam <= 0.0) ? 0.0 : lam / (1.0 + lam * static_cast<double>(n_repeat));
 
-  arma::mat XtVinvX(p, p, arma::fill::zeros);
-  arma::mat XtVinvY(p, B, arma::fill::zeros);
-  arma::rowvec yVinvY(B, arma::fill::zeros);
+  // Vectorized block-Sherman-Morrison: V_s^{-1} = I - a * 1 1^T, so
+  // X' V^{-1} X = X'X - a * Sx' Sx, X' V^{-1} Y = X'Y - a * Sx' Sy,
+  // and y' V^{-1} y = colSums(Y^2) - a * colSums(Sy^2), without copying per-subject blocks.
+  arma::mat XtVinvX = X.t() * X;
+  arma::mat XtVinvY = X.t() * Y;
+  arma::rowvec yVinvY = arma::sum(Y % Y, 0);
 
-  for (uword s = 0; s < n_subject; ++s) {
-    const uword start = s * static_cast<uword>(n_repeat);
-    const uword end = start + static_cast<uword>(n_repeat) - 1;
-    arma::mat Xb = X.rows(start, end);
-    arma::mat Yb = Y.rows(start, end);
-    arma::rowvec sumX = arma::sum(Xb, 0);
-    arma::rowvec sumY = arma::sum(Yb, 0);
-    arma::mat VinvXb = Xb.each_row() - a * sumX;
-    arma::mat VinvYb = Yb.each_row() - a * sumY;
-    XtVinvX += Xb.t() * VinvXb;
-    XtVinvY += Xb.t() * VinvYb;
-    yVinvY += arma::sum(Yb % VinvYb, 0);
+  if (a > 0.0) {
+    arma::mat Sx(n_subject, p, arma::fill::zeros);
+    arma::mat Sy(n_subject, B, arma::fill::zeros);
+    for (uword s = 0; s < n_subject; ++s) {
+      const uword start = s * static_cast<uword>(n_repeat);
+      const uword end = start + static_cast<uword>(n_repeat) - 1;
+      Sx.row(s) = arma::sum(X.rows(start, end), 0);
+      Sy.row(s) = arma::sum(Y.rows(start, end), 0);
+    }
+    XtVinvX -= a * (Sx.t() * Sx);
+    XtVinvY -= a * (Sx.t() * Sy);
+    yVinvY -= a * arma::sum(Sy % Sy, 0);
   }
 
   arma::mat XtVinvX_sym = symmetrize_pd_input(XtVinvX);

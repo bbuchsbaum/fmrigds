@@ -212,14 +212,16 @@ register_tabular_adapter <- function() {
     df <- df[!duplicated(key), , drop = FALSE]
   }
 
+  # Compute 3D index matrix once and reuse across all requested assays
+  idx <- cbind(
+    match(df[[sample_col]], samples),
+    match(df[[subject_col]], subjects),
+    match(df[[contrast_col]], contrasts)
+  )
+
   result <- lapply(assays, function(name) {
     col <- cols[[name]]
     arr <- array(NA_real_, dim = dims, dimnames = dimnames)
-    idx <- cbind(
-      match(df[[sample_col]], samples),
-      match(df[[subject_col]], subjects),
-      match(df[[contrast_col]], contrasts)
-    )
     values <- df[[col]]
     if (is.factor(values)) values <- as.character(values)
     numeric_values <- suppressWarnings(as.numeric(values))

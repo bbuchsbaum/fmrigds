@@ -20,24 +20,7 @@ space_from_nifti <- function(path, mask = NULL) {
     stop("NIfTI dimensionality must be at least 3", call. = FALSE)
   }
   spatial_dim <- if (length(dim_all) >= 3L) dim_all[1:3] else dim_all
-
-  img <- if (length(dim_all) == 3L) {
-    neuroim2::read_vol(path)
-  } else if (length(dim_all) == 4L) {
-    neuroim2::read_vec(path)
-  } else {
-    ns <- asNamespace("neuroim2")
-    if (exists("read_hyper_vec", envir = ns, mode = "function", inherits = FALSE)) {
-      get("read_hyper_vec", envir = ns, inherits = FALSE)(path)
-    } else {
-      stop(
-        "Reading 5D+ NIfTI requires neuroim2::read_hyper_vec(). ",
-        "Please update neuroim2.", call. = FALSE
-      )
-    }
-  }
-  nspace <- neuroim2::space(img)
-  affine <- neuroim2::trans(nspace)
+  affine <- neuroim2::trans(hdr)
 
   mask_bitmap <- NULL
   if (!is.null(mask)) {

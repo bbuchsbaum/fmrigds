@@ -780,35 +780,40 @@ register_core_reducers <- function() {
     subject_options = c(X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) {
       if (is.null(X)) stop("meta:fe_reg requires X (subjects x p) in options$X", call. = FALSE)
+      .validate_meta_reg_inputs(beta, var, X)
       eps <- opts$eps %||% 1e-12
-      S <- nrow(beta); B <- ncol(beta); pcols <- ncol(X)
-      required <- max(as.integer(opts$min_subjects %||% 2L), pcols + 1L)
-      coef <- matrix(NA_real_, pcols, B)
-      se   <- matrix(NA_real_, pcols, B)
-      Q    <- rep(NA_real_, B)
-      df_res <- rep(NA_real_, B)
-      for (b in seq_len(B)) {
-        y <- beta[, b]
-        ok <- is.finite(y) & is.finite(var[, b]) & var[, b] > 0 &
-          rowSums(!is.finite(X)) == 0L
-        if (sum(ok) < required) next
-        Xok <- X[ok, , drop = FALSE]
-        wok <- 1 / pmax(var[ok, b], eps)
-        yok <- y[ok]
-        G <- crossprod(Xok * sqrt(wok), Xok * sqrt(wok))
-        A <- tryCatch(solve(G), error = function(e) NULL)
-        if (is.null(A)) next
-        bh <- A %*% crossprod(Xok * wok, yok)
-        # residuals and Q
-        r <- yok - as.vector(Xok %*% bh)
-        Q[b] <- sum(wok * r * r)
-        df_res[b] <- sum(ok) - pcols
-        coef[, b] <- as.vector(bh)
-        se[, b] <- sqrt(pmax(diag(A), 0))
-      }
-      .add_meta_reg_z_p(
-        list(coef = coef, se_coef = se, Q = Q, df_res = df_res)
-      )
+      min_subj <- as.integer(opts$min_subjects %||% 2L)
+      if (exists("meta_fe_reg_cpp", mode = "function")) { # nocov start
+        .set_threads_from_option()
+        res <- meta_fe_reg_cpp(beta, var, X, min_subj = min_subj, eps = eps)
+      } else {
+        S <- nrow(beta); B <- ncol(beta); pcols <- ncol(X)
+        required <- max(min_subj, pcols + 1L)
+        coef <- matrix(NA_real_, pcols, B)
+        se   <- matrix(NA_real_, pcols, B)
+        Q    <- rep(NA_real_, B)
+        df_res <- rep(NA_real_, B)
+        for (b in seq_len(B)) {
+          y <- beta[, b]
+          ok <- is.finite(y) & is.finite(var[, b]) & var[, b] > 0 &
+            rowSums(!is.finite(X)) == 0L
+          if (sum(ok) < required) next
+          Xok <- X[ok, , drop = FALSE]
+          wok <- 1 / pmax(var[ok, b], eps)
+          yok <- y[ok]
+          G <- crossprod(Xok * sqrt(wok), Xok * sqrt(wok))
+          A <- tryCatch(solve(G), error = function(e) NULL)
+          if (is.null(A)) next
+          bh <- A %*% crossprod(Xok * wok, yok)
+          r <- yok - as.vector(Xok %*% bh)
+          Q[b] <- sum(wok * r * r)
+          df_res[b] <- sum(ok) - pcols
+          coef[, b] <- as.vector(bh)
+          se[, b] <- sqrt(pmax(diag(A), 0))
+        }
+        res <- list(coef = coef, se_coef = se, Q = Q, df_res = df_res)
+      } # nocov end
+      .add_meta_reg_z_p(res)
     },
     requires = c("beta", "var", "X"),
     provides = c("coef", "se_coef", "z_coef", "p_coef", "Q", "df_res"),

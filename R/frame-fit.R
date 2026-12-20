@@ -53,33 +53,64 @@
   factor(grouping[[1L]], levels = unique(grouping[[1L]]))
 }
 
+# O(N) closed-form Sherman-Morrison GLS for diagonal + random-intercept
+# covariance V_g = diag(d_g) + tau2 * 1 1^T (avoids building dense N x N V
+# and O(N^3) chol(V) on every optimizer evaluation).
 .frame_ri_gls <- function(y, sampling_var, X, groups, variances, fit) {
   tau2 <- variances[[1L]]
   residual_var <- variances[[2L]]
-  Z <- stats::model.matrix(~ 0 + groups)
-  V <- diag(sampling_var + residual_var, nrow = length(y)) +
-    tau2 * tcrossprod(Z)
-  chol_v <- tryCatch(chol(V), error = function(e) NULL)
-  if (is.null(chol_v)) {
+  d <- sampling_var + residual_var
+  if (any(!is.finite(d) | d <= 0) || !is.finite(tau2) || tau2 < 0) {
     return(NULL)
   }
-  inverse_v <- chol2inv(chol_v)
-  information <- crossprod(X, inverse_v %*% X)
+  gid <- if (is.integer(groups)) groups else as.integer(droplevels(factor(groups)))
+  dinv <- 1 / d
+  s_g <- as.numeric(rowsum(dinv, gid, reorder = TRUE))
+  denom <- 1 + tau2 * s_g
+  if (any(!is.finite(denom) | denom <= 0)) {
+    return(NULL)
+  }
+  logdet_v <- sum(log(d)) + sum(log(denom))
+  gamma_g <- tau2 / denom
+
+  # V^{-1} X and V^{-1} y via Sherman-Morrison per group
+  dinv_X <- X * dinv
+  dinv_y <- y * dinv
+  if (tau2 > 0) {
+    sum_dinv_X <- rowsum(dinv_X, gid, reorder = TRUE)
+    sum_dinv_y <- as.numeric(rowsum(dinv_y, gid, reorder = TRUE))
+    Vinv_X <- dinv_X - (dinv * gamma_g[gid]) * sum_dinv_X[gid, , drop = FALSE]
+    Vinv_y <- dinv_y - (dinv * gamma_g[gid]) * sum_dinv_y[gid]
+  } else {
+    Vinv_X <- dinv_X
+    Vinv_y <- dinv_y
+  }
+
+  information <- crossprod(X, Vinv_X)
+  information <- 0.5 * (information + t(information))
   chol_information <- tryCatch(chol(information), error = function(e) NULL)
   if (is.null(chol_information)) {
     return(NULL)
   }
   covariance <- chol2inv(chol_information)
-  coefficient <- covariance %*% crossprod(X, inverse_v %*% y)
+  XtVinv_y <- crossprod(X, Vinv_y)
+  coefficient <- as.numeric(covariance %*% XtVinv_y)
+  # residual' V^{-1} residual = y' V^{-1} y - coef' X' V^{-1} y (or direct)
   residual <- as.numeric(y - X %*% coefficient)
-  objective <- 2 * sum(log(diag(chol_v))) +
-    as.numeric(crossprod(residual, inverse_v %*% residual))
+  dinv_r <- residual * dinv
+  if (tau2 > 0) {
+    sum_dinv_r <- as.numeric(rowsum(dinv_r, gid, reorder = TRUE))
+    quad <- sum(residual * dinv_r) - sum(gamma_g * (sum_dinv_r^2))
+  } else {
+    quad <- sum(residual * dinv_r)
+  }
+  objective <- logdet_v + max(quad, 0)
   if (identical(fit, "REML")) {
     objective <- objective + 2 * sum(log(diag(chol_information)))
   }
   list(
     objective = objective,
-    coefficient = as.numeric(coefficient),
+    coefficient = coefficient,
     covariance = covariance
   )
 }
@@ -103,6 +134,7 @@
   if (length(y) <= p || nlevels(groups) < 2L || qr(X)$rank < p) {
     return(NULL)
   }
+  gid <- as.integer(groups)
 
   objective <- function(parameters) {
     if (!all(is.finite(parameters))) {
@@ -112,7 +144,7 @@
       y,
       sampling_var,
       X,
-      groups,
+      gid,
       variances = exp(parameters),
       fit = fit
     )
@@ -139,7 +171,7 @@
   }
 
   variances <- exp(best$par)
-  gls <- .frame_ri_gls(y, sampling_var, X, groups, variances, fit)
+  gls <- .frame_ri_gls(y, sampling_var, X, gid, variances, fit)
   standard_error <- sqrt(diag(gls$covariance))
   statistic <- gls$coefficient / standard_error
   degrees_freedom <- max(length(y) - p, 1L)

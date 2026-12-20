@@ -310,6 +310,12 @@
   min_obs <- max(min_obs, n_coef + 1L)
   contributed <- matrix(FALSE, n_subject, n_sample)
 
+  # Precompute full-design QR & inverse once for complete-case OLS voxels
+  ols_full_ok <- is_ols && all(finite_design) && n_subject >= min_obs
+  ols_full_rank <- if (ols_full_ok) qr(X, tol = tolerance$rank)$rank else NA_integer_
+  ols_full_A <- if (ols_full_ok && ols_full_rank >= n_coef) .diagnostic_inverse(crossprod(X)) else NULL
+  ols_full_lev <- if (!is.null(ols_full_A)) rowSums((X %*% ols_full_A) * X) else NULL
+
   for (b in seq_len(n_sample)) {
     y <- beta[, b]
     valid <- is.finite(y) & finite_design
@@ -317,25 +323,38 @@
     coverage[b] <- sum(valid)
     contributed[, b] <- valid
     if (coverage[b] < min_obs) next
-    Xv <- X[valid, , drop = FALSE]
-    rank <- qr(Xv, tol = tolerance$rank)$rank
-    model_rank[b] <- rank
-    if (rank < n_coef) next
-    rank_failure[b] <- 0
-    yv <- y[valid]
-    tau2 <- if (is_random) fit$tau2[b] else 0
-    if (is_random && (!is.finite(tau2) || tau2 < 0)) next
-    eps <- opts$eps %||% 1e-12
-    wv <- if (is_ols) rep(1, length(yv)) else 1 / (pmax(var[valid, b], eps) + tau2)
-    G <- crossprod(Xv * sqrt(wv))
-    A <- .diagnostic_inverse(G)
-    if (is.null(A)) {
-      rank_failure[b] <- 1
-      next
+    if (is_ols && coverage[b] == n_subject && !is.null(ols_full_A)) {
+      Xv <- X
+      rank <- ols_full_rank
+      model_rank[b] <- rank
+      rank_failure[b] <- 0
+      yv <- y
+      wv <- rep(1, n_subject)
+      A <- ols_full_A
+      theta <- drop(A %*% crossprod(Xv, yv))
+      residual <- yv - drop(Xv %*% theta)
+      leverage <- ols_full_lev
+    } else {
+      Xv <- X[valid, , drop = FALSE]
+      rank <- qr(Xv, tol = tolerance$rank)$rank
+      model_rank[b] <- rank
+      if (rank < n_coef) next
+      rank_failure[b] <- 0
+      yv <- y[valid]
+      tau2 <- if (is_random) fit$tau2[b] else 0
+      if (is_random && (!is.finite(tau2) || tau2 < 0)) next
+      eps <- opts$eps %||% 1e-12
+      wv <- if (is_ols) rep(1, length(yv)) else 1 / (pmax(var[valid, b], eps) + tau2)
+      G <- crossprod(Xv * sqrt(wv))
+      A <- .diagnostic_inverse(G)
+      if (is.null(A)) {
+        rank_failure[b] <- 1
+        next
+      }
+      theta <- drop(A %*% crossprod(Xv, wv * yv))
+      residual <- yv - drop(Xv %*% theta)
+      leverage <- wv * rowSums((Xv %*% A) * Xv)
     }
-    theta <- drop(A %*% crossprod(Xv, wv * yv))
-    residual <- yv - drop(Xv %*% theta)
-    leverage <- wv * rowSums((Xv %*% A) * Xv)
     max_leverage[b] <- max(leverage)
     df <- length(yv) - n_coef
     df_res[b] <- df
