@@ -98,11 +98,13 @@ spatial_fdr_sabha <- function(z = NULL,
     }
     vec <- function(f) stats::setNames(vapply(cols, `[[`, numeric(1), f), colnames(x))
     first <- cols[[1L]]
+    mg_mat <- bind("m_g")
+    same_mg <- ncol(mg_mat) <= 1L || all(apply(mg_mat, 2L, identical, first$m_g))
     return(list(
       reject = bind("reject"), q = bind("q"), p = bind("p"), weights = bind("weights"),
       pi0_raw = bind("pi0_raw"), pi0_smooth = bind("pi0_smooth"),
       threshold = vec("threshold"), k = vec("k"), mu0 = vec("mu0"), sigma0 = vec("sigma0"),
-      groups = first$groups, G = first$G, m_g = first$m_g,
+      groups = first$groups, G = first$G, m_g = if (same_mg) first$m_g else mg_mat,
       alpha = alpha, tau = tau, lambda = first$lambda
     ))
   }
@@ -136,7 +138,9 @@ spatial_fdr_sabha <- function(z = NULL,
     }
     pv <- 2 * stats::pnorm(abs((zz - mu0) / sigma0), lower.tail = FALSE)
   } else {
-    pv <- pmin(pmax(as.numeric(p), 0), 1)
+    pv <- as.numeric(p)
+    pv[!is.finite(pv)] <- NA_real_
+    pv[is.finite(pv)] <- pmin(pmax(pv[is.finite(pv)], 0), 1)
   }
 
   gstats <- sabha_group_pi0_counts_cpp(pv, gid, tau, G)

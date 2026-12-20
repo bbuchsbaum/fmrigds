@@ -41,9 +41,14 @@ propagate_variance_independent <- function(M, beta, var) {
   }
   dims <- dim(beta)
   out_dim <- c(nrow(M), dims[-1L])
+  empty_rows <- Matrix::rowSums(M != 0) == 0
   apply_weights <- function(weights, values) {
     product <- weights %*% matrix(values, nrow = dims[1L])
-    array(as.numeric(product), dim = out_dim)
+    out <- array(as.numeric(product), dim = out_dim)
+    if (any(empty_rows)) {
+      out[empty_rows, , ] <- NA_real_
+    }
+    out
   }
   list(beta = apply_weights(M, beta), var = apply_weights(M^2, var))
 }

@@ -43,7 +43,8 @@
   resid <- beta_ok - rep(mu, each = nrow(beta))
   Q <- colSums(w * resid * resid, na.rm = TRUE)
   k <- colSums(ok)
-  I2 <- pmax(0, (Q - (k - 1)) / pmax(Q, .Machine$double.eps))
+  Q[k <= 1L] <- 0
+  I2 <- ifelse(k <= 1L | !(Q > eps), 0, pmax(0, (Q - (k - 1)) / Q))
   z_g <- mu / se_mu
   p_g <- .p_from_z(z_g, alternative = alternative)
   out <- list(beta_g = mu, var_g = var_mu, se_g = se_mu, z_g = z_g, p_g = p_g, Q = Q, I2 = I2)
@@ -68,8 +69,9 @@
   mu_fe <- wy / sw
   Q <- colSums(w * (beta_ok - rep(mu_fe, each = nrow(beta)))^2, na.rm = TRUE)
   k <- colSums(ok)
+  Q[k <= 1L] <- 0
   C <- sw - colSums(w^2, na.rm = TRUE) / sw
-  pmax(0, (Q - (k - 1)) / pmax(C, .Machine$double.eps))
+  ifelse(k <= 1L | !(C > eps), 0, pmax(0, (Q - (k - 1)) / C))
 }
 
 # Restricted log likelihood for an intercept-only random-effects model, apart
@@ -146,8 +148,10 @@
     v <- pmax(var[ok, b], eps)
     w <- 1 / v
     mu_fe <- sum(w * y) / sum(w)
-    q_fe <- sum(w * (y - mu_fe)^2)
-    tau2 <- if (identical(tau2_method, "DL")) {
+    q_fe <- if (k > 1L) sum(w * (y - mu_fe)^2) else 0
+    tau2 <- if (k <= 1L) {
+      0
+    } else if (identical(tau2_method, "DL")) {
       tau2_dl[b]
     } else {
       .meta_re_tau2_reml(y, v, eps)
@@ -164,7 +168,7 @@
     out$se_g[b] <- se
     out$tau2[b] <- tau2
     out$Q[b] <- q_fe
-    out$I2[b] <- if (q_fe > eps) max(0, (q_fe - (k - 1)) / q_fe) else 0
+    out$I2[b] <- if (k > 1L && q_fe > eps) max(0, (q_fe - (k - 1)) / q_fe) else 0
     if (identical(inference, "wald")) {
       out$z_g[b] <- statistic
       out$p_g[b] <- .p_from_z(statistic, alternative)
@@ -328,20 +332,24 @@ core_meta_re_reg_dl_kernel <- function(beta,
 }
 
 .stouffer_fallback <- function(z, weights = NULL, min_subj = 1L) {
+  finite_z <- is.finite(z)
+  z_clean <- z
+  z_clean[!finite_z] <- 0
   if (!is.null(weights)) {
     if (length(weights) == 1L) weights <- rep(weights, nrow(z))
     if (length(weights) != nrow(z)) stop("weights length must equal number of subjects", call. = FALSE)
-    finite_z <- is.finite(z)
-    num <- colSums(z * weights, na.rm = TRUE)
-    den <- sqrt(colSums((weights^2) * finite_z, na.rm = TRUE))
-    k <- colSums(finite_z)
+    active <- finite_z & is.finite(weights) & (weights != 0)
+    w_eff <- ifelse(active, weights, 0)
+    num <- colSums(z_clean * w_eff)
+    den <- sqrt(colSums(w_eff^2))
+    k <- colSums(active)
   } else {
-    k <- colSums(is.finite(z))
-    num <- colSums(z, na.rm = TRUE)
+    k <- colSums(finite_z)
+    num <- colSums(z_clean)
     den <- sqrt(k)
   }
   Z <- num / den
-  bad <- k < as.integer(min_subj) | !is.finite(den) | den <= 0
+  bad <- k < as.integer(min_subj) | k == 0L | !is.finite(den) | den <= 0
   Z[bad] <- NA_real_
   list(z_g = Z, p_g = .p_from_z(Z))
 }
@@ -533,7 +541,10 @@ core_lancaster_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, 
     stop("options$term must identify one column of the model matrix", call. = FALSE)
   }
   x <- X[, j]
-  ux <- sort(unique(x[is.finite(x)]))
+  if (any(!is.finite(x))) {
+    stop(context, " requires finite values in the tested design column", call. = FALSE)
+  }
+  ux <- sort(unique(x))
   if (length(ux) != 2L) {
     stop(context, " expects the tested design column to have exactly two finite values", call. = FALSE)
   }
@@ -991,8 +1002,9 @@ register_core_reducers <- function() {
         return_cov_tri = identical(ret, "tri"),
         min_obs = opts$min_subjects %||% NULL
       )
-      # add t and p for coefficients
+      # add t and p for coefficients; exact zero SE is undefined (consistent with ttest:welch / perm)
       tmat <- res$coef / res$se_coef
+      tmat[!is.finite(res$se_coef) | res$se_coef <= 0] <- NA_real_
       dfv <- matrix(res$df_res, nrow = nrow(tmat), ncol = ncol(tmat), byrow = TRUE)
       pmat <- 2 * stats::pt(-abs(tmat), df = dfv)
       res$t_coef <- tmat
@@ -1030,12 +1042,25 @@ register_core_reducers <- function() {
 # warning is emitted when any sample had non-finite subjects.
 ols_voxelwise_cpp <- function(beta, X, return_cov_tri = FALSE, min_obs = NULL) {
   # beta: subjects x samples; X: subjects x p
+  if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X))) {
+    stop("ols:voxelwise design matrix X must be a finite numeric matrix.", call. = FALSE)
+  }
   N <- nrow(beta); B <- ncol(beta); p <- ncol(X)
   # At least p + 1 observations are needed for a positive residual df; an
   # exactly-determined fit has no error estimate and must not be reported.
   min_obs <- if (is.null(min_obs)) p + 1L else max(as.integer(min_obs), p + 1L)
-  Xt <- t(X)
-  A_full <- tryCatch(solve(crossprod(X)), error = function(e) NULL)
+  qr_prep <- function(Xm) {
+    q <- qr(Xm)
+    if (q$rank < ncol(Xm)) return(NULL)
+    R <- qr.R(q)
+    Rinv <- tryCatch(backsolve(R, diag(ncol(Xm))), error = function(e) NULL)
+    if (is.null(Rinv) || any(!is.finite(Rinv))) return(NULL)
+    A_piv <- tcrossprod(Rinv)
+    inv_piv <- order(q$pivot)
+    A <- A_piv[inv_piv, inv_piv, drop = FALSE]
+    list(qr = q, A = A)
+  }
+  prep_full <- if (N >= p) qr_prep(X) else NULL
   coef <- matrix(NA_real_, nrow = p, ncol = B)
   se   <- matrix(NA_real_, nrow = p, ncol = B)
   sigma2 <- rep(NA_real_, B)
@@ -1059,14 +1084,16 @@ ols_voxelwise_cpp <- function(beta, X, return_cov_tri = FALSE, min_obs = NULL) {
     out
   }
   # Samples with every subject finite share the full design: fit them in one
-  # matrix step. The loop below handles only samples with missing subjects.
+  # QR matrix step. The loop below handles only samples with missing subjects.
   complete <- colSums(!is.finite(beta)) == 0L
   n_obs[complete] <- N
-  batch <- !is.null(A_full) && N >= min_obs && any(complete)
+  batch <- !is.null(prep_full) && N >= min_obs && any(complete)
   if (batch) {
     idx <- which(complete)
     Yc <- beta[, idx, drop = FALSE]
-    bh <- A_full %*% (Xt %*% Yc)
+    bh <- qr.coef(prep_full$qr, Yc)
+    if (!is.matrix(bh)) bh <- matrix(bh, nrow = p, ncol = length(idx))
+    A_full <- prep_full$A
     s2 <- colSums((Yc - X %*% bh)^2) / (N - p)
     coef[, idx] <- bh
     se[, idx] <- sqrt(pmax(outer(diag(A_full), s2), 0))
@@ -1082,18 +1109,20 @@ ols_voxelwise_cpp <- function(beta, X, return_cov_tri = FALSE, min_obs = NULL) {
     n_obs[b] <- nb
     if (nb < min_obs) next
     if (nb == N) {
-      A <- A_full; Xb <- X; Xtb <- Xt; yb <- y
+      prep <- prep_full; Xb <- X; yb <- y
     } else {
-      Xb <- X[ok, , drop = FALSE]; yb <- y[ok]; Xtb <- t(Xb)
-      A <- tryCatch(solve(crossprod(Xb)), error = function(e) NULL)
+      Xb <- X[ok, , drop = FALSE]; yb <- y[ok]
+      prep <- qr_prep(Xb)
     }
-    if (is.null(A)) next
-    bh <- A %*% (Xtb %*% yb)
+    if (is.null(prep)) next
+    bh <- as.numeric(qr.coef(prep$qr, yb))
+    if (any(!is.finite(bh))) next
     r <- as.numeric(yb - Xb %*% bh)
     dff <- nb - p
     if (dff < 1) next
     s2 <- sum(r * r) / dff
-    coef[, b] <- as.numeric(bh)
+    A <- prep$A
+    coef[, b] <- bh
     se[, b] <- sqrt(pmax(diag(A) * s2, 0))
     sigma2[b] <- s2
     df_res[b] <- dff

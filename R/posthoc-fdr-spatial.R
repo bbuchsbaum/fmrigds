@@ -34,16 +34,14 @@
         length(group), dims[1L]
       ), call. = FALSE)
     }
-    # Normalize group IDs to consecutive integers; preserve NA groups
-    gfac <- suppressWarnings(as.factor(group))
+    # Normalize group IDs to consecutive integers; drop unused levels and preserve NA groups
+    gfac <- droplevels(suppressWarnings(as.factor(group)))
     glevels <- levels(gfac)
     gid <- as.integer(gfac)
     n_groups <- length(glevels)
     # Group sizes (exclude NA)
     valid_gid <- !is.na(gid)
     sizes <- tabulate(gid[valid_gid], nbins = n_groups)
-    # Normalize weights to mean 1 (sum = n_groups)
-    w <- if (n_groups > 0) sizes / mean(sizes[sizes > 0]) else numeric(0)
 
     # Helper: Simes aggregation for a vector of p-values in a group
     simes <- function(pv) {
@@ -55,17 +53,20 @@
       min(pv[o] * m / ranks)
     }
 
-    # Weighted BH adjusted p-values for group-level p's
-    wbh_adjust <- function(p_g, w_g) {
-      ok <- is.finite(p_g) & is.finite(w_g) & (w_g > 0)
+    # Weighted BH adjusted p-values for group-level p's.
+    # Normalize weights to mean 1 over the m actually tested (finite p_g) groups
+    # and scale by m, so unused factor levels and all-NA groups never inflate q.
+    wbh_adjust <- function(p_g, size_g) {
+      ok <- is.finite(p_g) & is.finite(size_g) & (size_g > 0)
       if (!any(ok)) return(rep(NA_real_, length(p_g)))
       idx <- which(ok)
       m <- length(idx)
-      ord <- order(p_g[idx] / w_g[idx])
+      w_ok <- size_g[idx] / mean(size_g[idx])
+      ord <- order(p_g[idx] / w_ok)
       p_sorted <- p_g[idx][ord]
-      w_sorted <- w_g[idx][ord]
+      w_sorted <- w_ok[ord]
       # compute adjusted values on the sorted scale
-      adj_sorted <- (n_groups * (p_sorted / w_sorted)) / seq_len(m)
+      adj_sorted <- (m * (p_sorted / w_sorted)) / seq_len(m)
       # enforce monotonicity and cap at 1
       adj_sorted <- rev(cummin(rev(adj_sorted)))
       adj_sorted <- pmin(adj_sorted, 1)
@@ -90,7 +91,7 @@
             if (!length(m)) NA_real_ else simes(pv[m])
           }, numeric(1), USE.NAMES = FALSE)
           # Weighted BH across groups
-          q_g <- wbh_adjust(p_g, w)
+          q_g <- wbh_adjust(p_g, sizes)
           # Broadcast back to samples within each group
           qv <- rep(NA_real_, length(pv))
           qv[valid_gid] <- q_g[gid[valid_gid]]

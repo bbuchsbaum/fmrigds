@@ -54,7 +54,7 @@ LmmRiStats lmm_ri_stats(const arma::mat& Y, const arma::mat& X, const int n_repe
   const uword n_obs = Y.n_rows;
   const uword B = Y.n_cols;
   const uword p = X.n_cols;
-  if (n_repeat <= 0 || (n_obs % static_cast<uword>(n_repeat)) != 0) {
+  if (X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat <= 0 || (n_obs % static_cast<uword>(n_repeat)) != 0) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
   const uword n_subject = n_obs / static_cast<uword>(n_repeat);
@@ -102,7 +102,7 @@ LmmLowRankStats lmm_lowrank_stats(const arma::mat& Y, const arma::mat& X, const 
   const uword n_repeat = U_block.n_rows;
   const uword q = U_block.n_cols;
 
-  if (n_repeat == 0 || (n_obs % n_repeat) != 0) {
+  if (X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat == 0 || (n_obs % n_repeat) != 0) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
 
@@ -172,7 +172,7 @@ LmmKnownVarStats lmm_knownvar_stats(const arma::vec& y,
   const uword n_repeat = U_block.n_rows;
   const uword q = U_block.n_cols;
 
-  if (sampling_var.n_elem != n_obs || X.n_rows != n_obs || n_repeat == 0 ||
+  if (sampling_var.n_elem != n_obs || X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat == 0 ||
       (n_obs % n_repeat) != 0 || !sampling_var.is_finite() ||
       arma::any(sampling_var <= 0.0) || !finite_lmm(residual_var) ||
       residual_var < 0.0) {
