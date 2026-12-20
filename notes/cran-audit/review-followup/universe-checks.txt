@@ -1,0 +1,69 @@
+R-universe source checksums and upstream commits, 14 December 2026
+multidesign 0.1.0.9000 2ed3f30cdce1d96541bb84b34e0826cc0b8a298a c52f7a48e7e558922a279a35858158d158cc57c7d602a7ab2e8a7f508b5467b8 
+neurotabs 0.0.0.9000 5fcdcdb75ce6c3c81e73fc7871d8e19629180fdc 3bc7dd0c84a36e6fdf3cd26def50bc59d34c2305224fe23371a778d23ccb1d70 
+neurothresh 0.1.0 b5ee741c59018fb66e694b19357ad7de1793f5d8 b9724e0db7cf1c93633387cc2d8a3ff6f17676849ff5edfbdf053d6434e462e1
+R-universe job matrix for the published commits
+multidesign 0.1.0.9000 success 2ed3f30cdce1d96541bb84b34e0826cc0b8a298a https://github.com/r-universe/bbuchsbaum/actions/runs/49212138471 
+
+ERROR    OK 
+    7     2 
+neurotabs 0.0.0.9000 success 5fcdcdb75ce6c3c81e73fc7871d8e19629180fdc https://github.com/r-universe/bbuchsbaum/actions/runs/49212144688 
+
+ERROR    OK 
+   13     2 
+neurothresh 0.1.0 success b5ee741c59018fb66e694b19357ad7de1793f5d8 https://github.com/r-universe/bbuchsbaum/actions/runs/49212149987 
+
+OK 
+15
+
+fmrigds with hosted sources | archive check excerpts
+* using R version 4.5.1 (2025-06-13)
+* using platform: aarch64-apple-darwin20
+* using option ‘--as-cran’
+* checking CRAN incoming feasibility ... [4s/27s] NOTE
+  fmristore     yes   https://bbuchsbaum.r-universe.dev
+  fmridataset   yes   https://bbuchsbaum.r-universe.dev
+  multidesign   yes   https://bbuchsbaum.r-universe.dev
+  neurotabs     yes   https://bbuchsbaum.r-universe.dev
+  neurothresh   yes   https://bbuchsbaum.r-universe.dev
+* checking whether package ‘fmrigds’ can be installed ... [21s/23s] WARNING
+  /Library/Frameworks/R.framework/Resources/include/R_ext/Boolean.h:62:36: warning: unknown warning group '-Wfixed-enum-extension', ignored [-Wunknown-warning-option]
+* checking for future file timestamps ... NOTE
+unable to verify current time
+* checking package vignettes ... OK
+* checking re-building of vignette outputs ... [20s/22s] OK
+* checking PDF version of manual ... OK
+* checking HTML version of manual ... NOTE
+Status: 1 WARNING, 3 NOTEs
+[ FAIL 0 | WARN 0 | SKIP 10 | PASS 4150 ]
+
+multidesign local patch | archive check excerpts
+* using R version 4.5.1 (2025-06-13)
+* using platform: aarch64-apple-darwin20
+* using option ‘--as-cran’
+* checking CRAN incoming feasibility ... [3s/23s] WARNING
+* checking for future file timestamps ... NOTE
+unable to verify current time
+* checking package vignettes ... OK
+* checking re-building of vignette outputs ... OK
+* checking PDF version of manual ... OK
+* checking HTML version of manual ... NOTE
+Status: 1 WARNING, 2 NOTEs
+[ FAIL 0 | WARN 1 | SKIP 0 | PASS 1106 ]
+
+neurotabs local patch | archive check excerpts
+* using R version 4.5.1 (2025-06-13)
+* using platform: aarch64-apple-darwin20
+* using option ‘--as-cran’
+* checking CRAN incoming feasibility ... [3s/19s] NOTE
+* checking whether package ‘neurotabs’ can be installed ... WARNING
+  /Library/Frameworks/R.framework/Resources/include/R_ext/Boolean.h:62:36: warning: unknown warning group '-Wfixed-enum-extension', ignored [-Wunknown-warning-option]
+* checking for future file timestamps ... NOTE
+unable to verify current time
+* checking R code for possible problems ... NOTE
+* checking package vignettes ... OK
+* checking re-building of vignette outputs ... [15s/18s] OK
+* checking PDF version of manual ... OK
+* checking HTML version of manual ... NOTE
+Status: 1 WARNING, 4 NOTEs
+[ FAIL 0 | WARN 0 | SKIP 0 | PASS 997 ]

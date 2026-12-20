@@ -9,6 +9,14 @@
 #' @param options Optional list of format-specific options
 #'
 #' @return Updated plan with a write node appended
+#' @examples
+#' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+#'                 beta = c(2, 4), var = c(1, 2))
+#' p <- gds(d, format = "tabular")
+#' path <- tempfile(fileext = ".csv")
+#' export <- write_out(p, path, "csv")
+#' invisible(compute(export))
+#' utils::read.csv(path)
 #' @export
 write_out <- function(x,
                       path,

@@ -1,0 +1,12 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+  alpha worst_family_rejection_rate
+1  0.05                  0.02857143
+2  0.10                  0.08571429
+3  0.20                  0.20000000
+All 2800 observed assignments matched the R reference.

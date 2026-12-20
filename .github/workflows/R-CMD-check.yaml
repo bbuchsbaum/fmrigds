@@ -16,7 +16,17 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck, any::testthat, any::RNifti, any::data.table
+          # Keep development sources out of the CRAN DESCRIPTION.
+          extra-packages: |
+            any::rcmdcheck
+            any::testthat
+            any::RNifti
+            any::data.table
+            github::bbuchsbaum/fmridataset
+            github::bbuchsbaum/fmristore
+            github::bbuchsbaum/multidesign
+            github::bbuchsbaum/neurotabs
+            github::bbuchsbaum/neurothresh
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:
@@ -31,7 +41,17 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::lme4, any::testthat, any::pkgload, local::.
+          # Keep development sources out of the CRAN DESCRIPTION.
+          extra-packages: |
+            any::lme4
+            any::testthat
+            any::pkgload
+            local::.
+            github::bbuchsbaum/fmridataset
+            github::bbuchsbaum/fmristore
+            github::bbuchsbaum/multidesign
+            github::bbuchsbaum/neurotabs
+            github::bbuchsbaum/neurothresh
       - name: Run restricted LMM parity and invariance tests
         run: |
           testthat::test_local(".", filter = "lmm-ri|lmm-ri-slope1")

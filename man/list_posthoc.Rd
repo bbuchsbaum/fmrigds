@@ -12,6 +12,9 @@ A sorted character vector of registered post-hoc method names.
 \description{
 List registered post-hoc methods
 }
+\examples{
+list_posthoc()
+}
 \seealso{
 \link{posthoc-methods} for what each method outputs.
 }

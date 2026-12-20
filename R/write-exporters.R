@@ -4,6 +4,10 @@
     stop("No matching assays found for export.", call. = FALSE)
   }
 
+  reserved <- c("sample", "subject", "contrast", ".fmrigds_synthetic_var")
+  if (any(stats %in% reserved)) {
+    stop("Assay names collide with reserved tabular columns.", call. = FALSE)
+  }
   dims <- dim(assays(gds)[[stats[1]]])
   samples <- seq_len(dims[1])
   subjects <- gds$subjects
@@ -39,6 +43,19 @@
 
   if (include_col_data && !is.null(gds$col_data) && nrow(gds$col_data)) {
     cd <- gds$col_data
+    # The default subject table repeats the ID as its only column.
+    if ("subject" %in% names(cd) && identical(as.character(cd$subject), rownames(cd))) {
+      cd$subject <- NULL
+    }
+    protected <- c(reserved, stats)
+    collisions <- intersect(names(cd), protected)
+    if (length(collisions)) {
+      stop(
+        "col_data columns collide with exported axis or assay names: ",
+        paste(collisions, collapse = ", "),
+        call. = FALSE
+      )
+    }
     # rownames() of a data.frame are never NULL (automatic "1", "2", ...), so
     # only trust them when they actually name the subjects; otherwise col_data
     # rows are aligned with gds$subjects.
@@ -57,6 +74,13 @@
       # keep their class (unlist() turned factors into integer codes).
       grid[[nm]] <- cd[[nm]][idx]
     }
+  }
+
+  # This column is a file-level provenance marker repeated per observation so
+  # CSV and Parquet remain self-contained.  The tabular adapter validates it
+  # as a single logical value and restores metadata$synthetic_var on import.
+  if (isTRUE(gds$metadata$synthetic_var)) {
+    grid[[".fmrigds_synthetic_var"]] <- TRUE
   }
 
   if (drop_na) {

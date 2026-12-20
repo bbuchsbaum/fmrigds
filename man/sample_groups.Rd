@@ -20,3 +20,9 @@ A vector of group labels or \code{NULL} when unavailable
 \description{
 Extract sample-group metadata from a GDS object
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+rd <- data.frame(feature_group = c("L", "R"), row.names = sample_labels(g))
+sample_groups(with_row_data(g, rd))
+}

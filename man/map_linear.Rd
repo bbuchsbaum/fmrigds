@@ -35,3 +35,8 @@ Object of class \code{c("map_linear", "gds_map")}
 \description{
 Create a linear map between spaces
 }
+\examples{
+s <- space_sample_labels(c("left", "right"))
+m <- map_linear(s, space_sample_labels("mean"), matrix(c(0.5, 0.5), nrow = 1))
+m$operator
+}

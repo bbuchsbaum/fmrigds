@@ -3,6 +3,7 @@
 // [[Rcpp::plugins(openmp)]]
 
 #include <RcppArmadillo.h>
+#include "perm_moments.h"
 #ifdef _OPENMP
   #include <omp.h>
 #endif
@@ -84,9 +85,9 @@ Rcpp::List meta_fe_cpp(const arma::mat& beta, const arma::mat& var,
     double zb = (se_b > 0.0) ? (mu_b / se_b) : NA_REAL;
     double pb = NA_REAL;
     if (finite_(zb)) {
-      if (tail == 0)      pb = 2.0 * R::pnorm(-std::fabs(zb), 0.0, 1.0, 1, 0);
-      else if (tail == 1) pb = R::pnorm(zb, 0.0, 1.0, 1, 0);
-      else                pb = R::pnorm(zb, 0.0, 1.0, 0, 0);
+      if (tail == 0)      pb = std::erfc(std::fabs(zb) / std::sqrt(2.0));
+      else if (tail == 1) pb = 0.5 * std::erfc(-zb / std::sqrt(2.0));
+      else                pb = 0.5 * std::erfc(zb / std::sqrt(2.0));
     }
 
     mu[b]     = mu_b;
@@ -176,9 +177,9 @@ Rcpp::List meta_re_dl_cpp(const arma::mat& beta, const arma::mat& var,
     double zb = (se_re > 0.0) ? (mu_re / se_re) : NA_REAL;
     double pb = NA_REAL;
     if (finite_(zb)) {
-      if (tail == 0)      pb = 2.0 * R::pnorm(-std::fabs(zb), 0.0, 1.0, 1, 0);
-      else if (tail == 1) pb = R::pnorm(zb, 0.0, 1.0, 1, 0);
-      else                pb = R::pnorm(zb, 0.0, 1.0, 0, 0);
+      if (tail == 0)      pb = std::erfc(std::fabs(zb) / std::sqrt(2.0));
+      else if (tail == 1) pb = 0.5 * std::erfc(-zb / std::sqrt(2.0));
+      else                pb = 0.5 * std::erfc(zb / std::sqrt(2.0));
     }
 
     mu[b]     = mu_re;
@@ -394,22 +395,24 @@ Rcpp::List stouffer_combine_cpp(const arma::mat& z,
     if (k < min_subj || den2 <= 0.0) { Z[b] = p[b] = NA_REAL; continue; }
     double Zb = num / std::sqrt(den2);
     Z[b] = Zb;
-    p[b] = 2.0 * R::pnorm(-std::fabs(Zb), 0.0, 1.0, 1, 0);
+    p[b] = std::erfc(std::fabs(Zb) / std::sqrt(2.0));
   }
   return Rcpp::List::create(_["z_g"] = Z, _["p_g"] = p);
 }
 
 // ----- Fisher (p-combiner) -----
 
-inline double clamp_p(double x) {
-  if (!finite_(x)) return NA_REAL;
-  if (x <= 0.0)    return 1e-300;
-  if (x >= 1.0)    return 1.0 - 1e-16;
-  return x;
+// Validate outside parallel regions. Missing entries contribute no evidence.
+// Keep exact endpoints: p = 0 gives an infinite statistic and p = 1 adds zero.
+inline void validate_probabilities(const arma::mat& pmat) {
+  for (double p : pmat) {
+    if (p < 0.0 || p > 1.0) stop("Combiner p-values must be in [0, 1] or missing.");
+  }
 }
 
 // [[Rcpp::export]]
 Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
+  validate_probabilities(pmat);
   const uword S = pmat.n_rows, B = pmat.n_cols;
   NumericVector stat(B), df(B), p(B);
 
@@ -419,14 +422,16 @@ Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double X2 = 0.0; int k = 0;
     for (uword i = 0; i < S; ++i) {
-      double pi = clamp_p(pmat(i, b));
+      const double pi = pmat(i, b);
       if (finite_(pi)) { X2 += -2.0 * std::log(pi); ++k; }
     }
     if (k < min_subj) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
-    double dfb = 2.0 * k;
-    double pb  = R::pchisq(X2, dfb, /*lower_tail*/0, /*log_p*/0);
-    stat[b] = X2; df[b] = dfb; p[b] = pb;
+    stat[b] = X2;
+    df[b] = 2.0 * k;
   }
+  // Distribution calls may signal R warnings. Keep them on the main thread.
+  for (uword b = 0; b < B; ++b)
+    if (finite_(df[b])) p[b] = R::pchisq(stat[b], df[b], 0, 0);
   return Rcpp::List::create(_["chi2"] = stat, _["df"] = df, _["p_g"] = p);
 }
 
@@ -436,24 +441,23 @@ Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
 Rcpp::List lancaster_combine_cpp(const arma::mat& pmat,
                                  const Rcpp::IntegerVector dfw,
                                  const int min_subj = 1) {
+  validate_probabilities(pmat);
   const uword S = pmat.n_rows, B = pmat.n_cols;
   NumericVector stat(B), df(B), p(B);
 
   if (static_cast<uword>(dfw.size()) != S)
     stop("dfw length must equal number of subjects (rows of p).");
 
-  #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
-  #endif
+  // qchisq and pchisq must run on the main thread.
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    double X2 = 0.0; int df_sum = 0; int k = 0;
+    double X2 = 0.0; double df_sum = 0; int k = 0;
     for (uword i = 0; i < S; ++i) {
-      double pi = clamp_p(pmat(i, b));
+      const double pi = pmat(i, b);
       if (finite_(pi)) {
         int wi = std::max(dfw[i], 1);
         // Upper-tail quantile: qchisq(1 - p) overflows to Inf once 1 - p rounds to 1.
         double chi_i = R::qchisq(pi, 2.0 * wi, /*lower_tail*/0, /*log_p*/0);
-        X2 += chi_i; df_sum += 2 * wi; ++k;
+        X2 += chi_i; df_sum += 2.0 * wi; ++k;
       }
     }
     if (k < min_subj || df_sum <= 0) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
@@ -480,19 +484,6 @@ inline double perm_tail_extreme(const double t, const int tail) {
   return std::fabs(t);               // two.sided
 }
 
-inline double mean_from_sums(const double sum, const int n) {
-  return n > 0 ? sum / static_cast<double>(n) : NA_REAL;
-}
-
-inline double t_onesample_from_sums(const double sum, const double sumsq, const int n) {
-  if (n < 2) return NA_REAL;
-  const double mean = sum / static_cast<double>(n);
-  double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-  if (var < 0.0 && var > -1e-10) var = 0.0;
-  if (var <= 0.0 || !finite_(var)) return NA_REAL;
-  return mean / std::sqrt(var / static_cast<double>(n));
-}
-
 inline double t_twosample_from_sums(const double sum0, const double sumsq0, const int n0,
                                     const double sum1, const double sumsq1, const int n1,
                                     const bool welch) {
@@ -515,6 +506,37 @@ inline double t_twosample_from_sums(const double sum0, const double sumsq0, cons
   return (m1 - m0) / std::sqrt(se2);
 }
 
+inline void validate_permutation_beta(const arma::mat& beta, const char* context) {
+  for (uword b = 0; b < beta.n_cols; ++b) for (uword i = 0; i < beta.n_rows; ++i) {
+    const double y = beta(i, b);
+    if (std::isinf(y)) stop("%s outcomes must be finite, NA or NaN.", context);
+  }
+}
+
+inline void validate_sign_matrix(const arma::imat& sign_mat, const uword subjects) {
+  if (sign_mat.n_rows == 0 || sign_mat.n_cols != subjects)
+    stop("sign_mat must be a nonempty matrix with one column per subject.");
+  for (uword p = 0; p < sign_mat.n_rows; ++p) for (uword i = 0; i < subjects; ++i)
+    if (sign_mat(p, i) != -1 && sign_mat(p, i) != 1)
+      stop("sign_mat entries must be -1 or 1.");
+}
+
+inline void validate_group_matrix(const arma::imat& group_mat, const uword subjects,
+                                  const int min_group) {
+  if (group_mat.n_rows == 0 || group_mat.n_cols != subjects)
+    stop("group_mat must be a nonempty matrix with one column per subject.");
+  for (uword p = 0; p < group_mat.n_rows; ++p) {
+    int n0 = 0, n1 = 0;
+    for (uword i = 0; i < subjects; ++i) {
+      const int g = group_mat(p, i);
+      if (g != 0 && g != 1) stop("group_mat entries must be 0 or 1.");
+      if (g == 0) ++n0; else ++n1;
+    }
+    if (n0 < min_group || n1 < min_group)
+      stop("each group_mat row must retain at least min_group subjects in each group.");
+  }
+}
+
 // sign_mat is n_perm x subjects with entries -1/+1. The observed statistic is
 // always computed from the unpermuted data. When skip_first is true, row 1 of
 // sign_mat is the identity relabelling and is excluded from the null set so the
@@ -529,32 +551,31 @@ Rcpp::List perm_onesample_t_cpp(const arma::mat& beta,
                                 const bool skip_first = false) {
   const uword S = beta.n_rows, B = beta.n_cols;
   const uword P = sign_mat.n_rows;
-  if (sign_mat.n_cols != S) stop("sign_mat column count must equal number of subjects.");
+  if (min_subj < 1 || min_subj > static_cast<int>(S)) stop("min_subj must be between 1 and the number of subjects.");
+  validate_permutation_beta(beta, "perm:onesample");
+  validate_sign_matrix(sign_mat, S);
   const uword first = (skip_first && P > 0) ? 1 : 0;
+  if (P <= first) stop("perm:onesample needs at least one null sign flip.");
   const double n_null = static_cast<double>(P - first);
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
-
+  // Every assignment uses the full feature family. Ignore undefined t's
+  // in its maximum, including features undefined on the observed assignment.
   #ifdef _OPENMP
   #pragma omp parallel for schedule(static)
   #endif
   for (long pp = 0; pp < static_cast<long>(P); ++pp) {
     double max_ext = R_NegInf;
     for (uword b = 0; b < B; ++b) {
-      double sum = 0.0, sumsq = 0.0;
-      int n = 0;
+      PermMoments m;
       for (uword i = 0; i < S; ++i) {
         const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        const double yp = static_cast<double>(sign_mat(pp, i)) * y;
-        sum += yp;
-        sumsq += yp * yp;
-        ++n;
+        if (finite_(y)) m.add(sign_mat(pp, i) * y);
       }
-      if (n < min_subj) continue;
-      const double tp = t_onesample_from_sums(sum, sumsq, n);
-      if (finite_(tp)) max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
+      const double tp = m.statistic(min_subj);
+      if (!finite_(tp)) continue;
+      max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
     }
     max_null[pp] = max_ext;
   }
@@ -563,51 +584,35 @@ Rcpp::List perm_onesample_t_cpp(const arma::mat& beta,
   #pragma omp parallel for schedule(static)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    double sum = 0.0, sumsq = 0.0;
-    int n = 0;
-    for (uword i = 0; i < S; ++i) {
-      const double y = beta(i, b);
-      if (!finite_(y)) continue;
-      sum += y;
-      sumsq += y * y;
-      ++n;
-    }
-    if (n < min_subj) {
-      estimate[b] = se[b] = stat[b] = df[b] = p_perm[b] = p_fwer[b] = NA_REAL;
-      continue;
-    }
-    const double mean = mean_from_sums(sum, n);
-    double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-    if (var < 0.0 && var > -1e-10) var = 0.0;
-    const double seb = (var > 0.0 && finite_(var)) ? std::sqrt(var / static_cast<double>(n)) : NA_REAL;
-    const double tobs = t_onesample_from_sums(sum, sumsq, n);
-    estimate[b] = mean;
-    se[b] = seb;
+    PermMoments m;
+    for (uword i = 0; i < S; ++i)
+      if (finite_(beta(i, b))) m.add(beta(i, b));
+    const double tobs = m.statistic(min_subj);
+    estimate[b] = m.n >= min_subj ? m.mean() : NA_REAL;
+    se[b] = m.n >= min_subj ? m.se() : NA_REAL;
     stat[b] = tobs;
-    df[b] = static_cast<double>(n - 1);
+    df[b] = m.n >= min_subj ? m.n - 1.0 : NA_REAL;
     if (!finite_(tobs)) {
       p_perm[b] = p_fwer[b] = NA_REAL;
       continue;
     }
     const double obs_ext = perm_tail_extreme(tobs, tail);
-    double count = 0.0, count_fwer = 0.0;
+    double count = 0.0, valid = 0.0, count_fwer = 0.0;
     for (uword pp = first; pp < P; ++pp) {
-      double psum = 0.0, psumsq = 0.0;
-      int pn = 0;
+      PermMoments flip;
       for (uword i = 0; i < S; ++i) {
         const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        const double yp = static_cast<double>(sign_mat(pp, i)) * y;
-        psum += yp;
-        psumsq += yp * yp;
-        ++pn;
+        if (finite_(y)) flip.add(sign_mat(pp, i) * y);
       }
-      const double tnull = t_onesample_from_sums(psum, psumsq, pn);
+      const double tnull = flip.statistic(min_subj);
+      if (finite_(tnull)) ++valid;
       count += perm_tail_p(tobs, tnull, tail);
       if (max_null[pp] >= obs_ext) count_fwer += 1.0;
     }
-    p_perm[b] = (count + 1.0) / (n_null + 1.0);
-    p_fwer[b] = (count_fwer + 1.0) / (n_null + 1.0);
+    // Condition the marginal test on estimability. For max-T retain the
+    // common assignment distribution, then only increase the adjusted p.
+    p_perm[b] = (count + 1.0) / (valid + 1.0);
+    p_fwer[b] = std::max(p_perm[b], (count_fwer + 1.0) / (n_null + 1.0));
   }
 
   return Rcpp::List::create(
@@ -637,16 +642,27 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
                                 const bool skip_first = false) {
   const uword S = beta.n_rows, B = beta.n_cols;
   const uword P = group_mat.n_rows;
-  if (group_mat.n_cols != S) stop("group_mat column count must equal number of subjects.");
+  if (min_group < 1 || min_group > static_cast<int>(S)) stop("min_group must be between 1 and the number of subjects.");
+  validate_permutation_beta(beta, "perm:twosample");
+  validate_group_matrix(group_mat, S, min_group);
   if (static_cast<uword>(group.size()) != S) stop("group length must equal number of subjects.");
   const uword first = (skip_first && P > 0) ? 1 : 0;
+  if (P <= first) stop("perm:twosample needs at least one null relabelling.");
   const double n_null = static_cast<double>(P - first);
   std::vector<int> g(S);
-  for (uword i = 0; i < S; ++i) g[i] = group[i];
+  int observed_n0 = 0, observed_n1 = 0;
+  for (uword i = 0; i < S; ++i) {
+    g[i] = group[i];
+    if (g[i] != 0 && g[i] != 1) stop("group entries must be 0 or 1.");
+    if (g[i] == 0) ++observed_n0; else ++observed_n1;
+  }
+  if (observed_n0 < min_group || observed_n1 < min_group)
+    stop("group must retain at least min_group subjects in each group.");
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
-
+  // Every assignment uses the full feature family. Ignore undefined t's
+  // in its maximum, including features undefined on the observed assignment.
   #ifdef _OPENMP
   #pragma omp parallel for schedule(static)
   #endif
@@ -666,7 +682,8 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
       }
       if (n0 < min_group || n1 < min_group) continue;
       const double tp = t_twosample_from_sums(sum0, sumsq0, n0, sum1, sumsq1, n1, welch);
-      if (finite_(tp)) max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
+      if (!finite_(tp)) continue;
+      max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
     }
     max_null[pp] = max_ext;
   }
@@ -719,7 +736,7 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
       continue;
     }
     const double obs_ext = perm_tail_extreme(tobs, tail);
-    double count = 0.0, count_fwer = 0.0;
+    double count = 0.0, valid = 0.0, count_fwer = 0.0;
     for (uword pp = first; pp < P; ++pp) {
       double psum0 = 0.0, psum1 = 0.0, psumsq0 = 0.0, psumsq1 = 0.0;
       int pn0 = 0, pn1 = 0;
@@ -732,12 +749,16 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
           psum0 += y; psumsq0 += y * y; ++pn0;
         }
       }
-      const double tnull = t_twosample_from_sums(psum0, psumsq0, pn0, psum1, psumsq1, pn1, welch);
+      const double tnull = (pn0 < min_group || pn1 < min_group) ? NA_REAL :
+        t_twosample_from_sums(psum0, psumsq0, pn0, psum1, psumsq1, pn1, welch);
+      if (finite_(tnull)) ++valid;
       count += perm_tail_p(tobs, tnull, tail);
       if (max_null[pp] >= obs_ext) count_fwer += 1.0;
     }
-    p_perm[b] = (count + 1.0) / (n_null + 1.0);
-    p_fwer[b] = (count_fwer + 1.0) / (n_null + 1.0);
+    // Condition the marginal test on estimability. For max-T retain the
+    // common assignment distribution, then only increase the adjusted p.
+    p_perm[b] = (count + 1.0) / (valid + 1.0);
+    p_fwer[b] = std::max(p_perm[b], (count_fwer + 1.0) / (n_null + 1.0));
   }
 
   return Rcpp::List::create(

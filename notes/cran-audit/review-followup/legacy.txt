@@ -1,0 +1,30 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+[1] "/private/tmp/fmri-recheck.0QN3Sb/final/install/fmrigds"
+$file
+[1] "old_plan.json"
+
+$assays
+ [1] "sigma2"              "df_res"              "n_obs"              
+ [4] "coef:(Intercept)"    "coef:age"            "se_coef:(Intercept)"
+ [7] "se_coef:age"         "t_coef:(Intercept)"  "t_coef:age"         
+[10] "p_coef:(Intercept)"  "p_coef:age"         
+
+$dim
+[1] 2 1 2
+
+$file
+[1] "old_plan_csv.json"
+
+$assays
+ [1] "beta"   "var"    "beta_g" "var_g"  "se_g"   "z_g"    "p_g"    "Q"     
+ [9] "I2"     "n_eff"  "z"      "p"     
+
+$dim
+[1] 2 1 2
+

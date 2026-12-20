@@ -25,3 +25,8 @@ Public wrapper around the internal tidy frame builder used by CSV/Parquet
 exporters. Returns a data.frame; if you prefer a tibble, wrap with
 \code{tibble::as_tibble()}.
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+gds_to_tibble(g, assays = "beta")
+}

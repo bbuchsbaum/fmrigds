@@ -28,3 +28,9 @@ Adds a \code{subset_axis} node to the plan. Realised \code{\link{gds}} objects a
 \code{\link{gds_source}} bindings are first converted with \code{\link[=as_plan]{as_plan()}}, so the result
 is always a lazy \code{\link[=as_plan]{gds_plan}}; call \code{\link[=compute]{compute()}} to materialise it.
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+part <- subset(as_plan(g), sample = "right", subject = "b")
+assay(compute(part))
+}

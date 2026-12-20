@@ -114,6 +114,16 @@
       next
     }
     val <- switch(type,
+      factor = {
+        spec <- jsonlite::fromJSON(entry$spec[[1L]])
+        lev <- as.character(spec$levels)
+        f <- factor(as.integer(val), levels = seq_along(lev),
+                    labels = lev, ordered = isTRUE(spec$ordered))
+        ct <- spec$contrasts
+        if (is.matrix(ct)) dimnames(ct) <- list(lev, spec$columns)
+        if (!is.null(ct)) attr(f, "contrasts") <- ct
+        f
+      },
       logical = as.logical(val),
       integer = as.integer(val),
       numeric = as.numeric(val),

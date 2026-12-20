@@ -1,0 +1,11 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+[1] "one"                  "8.88178419700125e-16" "0"                   
+[4] "0"                   
+[1] "two"                  "4.44089209850063e-16" "0"                   
+[4] "0"                   

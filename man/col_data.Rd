@@ -15,3 +15,9 @@ Data frame with subject-level metadata
 \description{
 Extract column (subject) metadata from a GDS object
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+p <- with_col_data(g, data.frame(age = c(42, 36), row.names = c("a", "b")))
+col_data(p)
+}

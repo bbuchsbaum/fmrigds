@@ -21,3 +21,6 @@ Space object
 \description{
 Create a latent basis space descriptor
 }
+\examples{
+space_basis(k = 3, basis_name = "PCA")
+}

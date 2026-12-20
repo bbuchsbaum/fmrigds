@@ -1,6 +1,6 @@
 # Map execution -----------------------------------------------------------
 
-apply_map_to <- function(node, arrays) {
+apply_map_to <- function(node, arrays, source_space = NULL) {
   combine <- node$combine
   if (!is.null(combine)) {
     combine <- match.arg(combine, c("stouffer", "fisher"))
@@ -12,6 +12,7 @@ apply_map_to <- function(node, arrays) {
     if (!is.null(map_obj$by_subject)) {
       stop("Subject-specific maps require align(); call align() before map_to().", call. = FALSE)
     }
+    .check_declared_map_spaces(map_obj, source_space, node$target_space)
   } else {
     map <- map_obj
   }
@@ -33,6 +34,32 @@ apply_map_to <- function(node, arrays) {
   }
 
   list(arrays = arrays, space = node$target_space)
+}
+
+.check_declared_map_spaces <- function(map, source_space, target_space) {
+  if (!is.null(source_space) && !.same_map_space(map$from, source_space)) {
+    stop("map_to(): declared map source space does not match the current sample axis (including its order). Rebuild the map for the current space.", call. = FALSE)
+  }
+  if (!.same_map_space(map$to, target_space)) {
+    stop("map_to(): declared map target space does not match target_space (including its order).", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+.same_map_space <- function(x, y) {
+  if (is.character(x) || is.character(y)) return(identical(x, y))
+  if (!(inherits(x, "gds_space") && inherits(y, "gds_space"))) return(FALSE)
+  if (!identical(x$type, y$type)) return(FALSE)
+  if (inherits(x, "space_sample_labels") || inherits(x, "space_parcels")) {
+    return(identical(as.character(x$labels), as.character(y$labels)))
+  }
+  if (inherits(x, "space_voxel")) {
+    return(identical(as.integer(x$dim), as.integer(y$dim)) &&
+      isTRUE(all.equal(x$affine, y$affine, tolerance = 1e-8, check.attributes = FALSE)) &&
+      identical(as.integer(x$mask_idx %||% seq_len(prod(x$dim))),
+                as.integer(y$mask_idx %||% seq_len(prod(y$dim)))))
+  }
+  identical(x, y)
 }
 
 .check_map_columns <- function(map, arrays, context = "map_to()") {
@@ -137,6 +164,7 @@ apply_map_to <- function(node, arrays) {
 }
 
 .combine_fisher <- function(arrays, map) {
+  if (!"z" %in% names(arrays)) .validate_combiner_p(arrays[["p"]])
   row_at <- .map_rows(map)
   dims <- if ("z" %in% names(arrays)) dim(arrays$z) else dim(arrays$p)
   n_target <- nrow(map)

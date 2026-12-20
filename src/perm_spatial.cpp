@@ -20,23 +20,12 @@
 #include <vector>
 
 #include "nt_spatial_core.h"
+#include "perm_moments.h"
 
 using namespace Rcpp;
 using arma::uword;
 
 namespace {
-
-// Same arithmetic as t_onesample_from_sums() in reducers_core.cpp, so that
-// the t statistics (and hence p_perm / p_fwer) agree bit for bit with
-// perm_onesample_t_cpp().
-inline double sp_t_from_sums(const double sum, const double sumsq, const int n) {
-  if (n < 2) return NA_REAL;
-  const double mean = sum / static_cast<double>(n);
-  double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-  if (var < 0.0 && var > -1e-10) var = 0.0;
-  if (var <= 0.0 || !std::isfinite(var)) return NA_REAL;
-  return mean / std::sqrt(var / static_cast<double>(n));
-}
 
 inline double sp_tail_extreme(const double t, const int tail) {
   if (tail == 1) return -t;     // less
@@ -75,38 +64,30 @@ struct Settings {
 // t: one-sample t per sample (NA if fewer than min_subj finite subjects or
 // zero variance); x: spatial statistic (t or z), NaN where t is NA.
 //
-// For one-sided null maps (full == false) values on the untested side only
-// need to stay on that side (they never reach a positive threshold), so the
-// t-to-z conversion is skipped there.
 void stat_maps(const arma::mat& beta, const int* signs, const uword P_stride,
-               const Settings& s, double* t, double* x, const bool full = true) {
-  const uword S = beta.n_rows, V = beta.n_cols;
-  for (uword b = 0; b < V; ++b) {
+               const Settings& s, double* t, double* df = nullptr) {
+  for (uword b = 0; b < beta.n_cols; ++b) {
     const double* col = beta.colptr(b);
-    double sum = 0.0, sumsq = 0.0;
-    int n = 0;
-    for (uword i = 0; i < S; ++i) {
+    PermMoments m;
+    for (uword i = 0; i < beta.n_rows; ++i) {
       const double y = col[i];
-      if (!std::isfinite(y)) continue;
-      const double yp = signs ? static_cast<double>(signs[i * P_stride]) * y : y;
-      sum += yp;
-      sumsq += yp * yp;
-      ++n;
+      if (std::isfinite(y)) m.add(signs ? signs[i * P_stride] * y : y);
     }
-    double tv = NA_REAL;
-    if (n >= s.min_subj) tv = sp_t_from_sums(sum, sumsq, n);
-    t[b] = tv;
-    if (!std::isfinite(tv)) {
-      x[b] = R_NaN;
-    } else if (s.use_z) {
-      if (!full && ((s.tail == 2 && tv <= 0.0) || (s.tail == 1 && tv >= 0.0))) {
-        x[b] = tv;
-      } else {
-        x[b] = sp_z_from_t(tv, static_cast<double>(n - 1));
-      }
-    } else {
-      x[b] = tv;
-    }
+    t[b] = m.statistic(s.min_subj);
+    if (df) df[b] = m.n - 1.0;
+  }
+}
+
+// R's distribution functions run only on the calling thread. For one-sided
+// null maps, statistics on the untested side never pass a positive threshold.
+void spatial_stats(std::vector<double>& x, const std::vector<double>& df,
+                   const Settings& s, bool observed) {
+  for (uword b = 0; b < x.size(); ++b) {
+    const double t = x[b];
+    if (!std::isfinite(t)) x[b] = R_NaN;
+    else if (s.use_z && (observed || s.tail == 0 ||
+             (s.tail == 2 && t > 0) || (s.tail == 1 && t < 0)))
+      x[b] = sp_z_from_t(t, df[b]);
   }
 }
 
@@ -194,12 +175,18 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
                                       const int threads = 0) {
   const uword S = beta.n_rows, V = beta.n_cols;
   const uword P = sign_mat.n_rows;
-  if (sign_mat.n_cols != S) stop("sign_mat column count must equal number of subjects.");
+  if (min_subj < 1 || min_subj > static_cast<int>(S)) stop("min_subj must be between 1 and the number of subjects.");
+  if (P == 0 || sign_mat.n_cols != S) stop("sign_mat must be a nonempty matrix with one column per subject.");
+  for (uword i = 0; i < S; ++i) for (uword b = 0; b < V; ++b)
+    if (std::isinf(beta(i, b))) stop("perm:onesample outcomes must be finite, NA or NaN.");
+  for (uword p = 0; p < P; ++p) for (uword i = 0; i < S; ++i)
+    if (sign_mat(p, i) != -1 && sign_mat(p, i) != 1) stop("sign_mat entries must be -1 or 1.");
   if (static_cast<uword>(voxels.size()) != V) stop("length(voxels) must equal the number of samples.");
   if (dims.size() != 3) stop("dims must have length 3.");
   if (do_tfce && (!(H > 0.0) || !(E > 0.0) || !(dh > 0.0))) stop("H, E and dh must be positive.");
   if (do_cluster && !std::isfinite(cluster_threshold)) stop("cluster threshold must be finite.");
   const uword first = (skip_first && P > 0) ? 1 : 0;
+  if (P <= first) stop("perm:onesample needs at least one null sign flip.");
   const double n_null = static_cast<double>(P - first);
 
   ntcore::Graph g;
@@ -226,8 +213,10 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
   s.u = cluster_threshold;
 
   // Observed maps.
-  std::vector<double> t_obs(V), x_obs(V);
-  stat_maps(beta, nullptr, 0, s, t_obs.data(), x_obs.data());
+  std::vector<double> t_obs(V), dfs(V);
+  stat_maps(beta, nullptr, 0, s, t_obs.data(), dfs.data());
+  std::vector<double> x_obs = t_obs;
+  spatial_stats(x_obs, dfs, s, true);
   Work w0;
   w0.resize(static_cast<int>(V));
   NumericVector tfce_pos(V), tfce_neg(V);
@@ -251,48 +240,49 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
   NumericVector max_t(P, NA_REAL), max_tfce(P, NA_REAL), max_mass(P, NA_REAL),
       max_extent(P, NA_REAL);
   std::vector<double> count_unc(V, 0.0);
+  std::vector<double> count_valid(V, 0.0);
   const int* sign_ptr = sign_mat.memptr();  // column-major: (pp, i) at pp + i * P
 
   int n_threads = 1;
 #ifdef _OPENMP
   n_threads = threads > 0 ? threads : omp_get_max_threads();
 #endif
-  (void)n_threads;
-
-  #ifdef _OPENMP
-  #pragma omp parallel num_threads(n_threads)
-  #endif
-  {
-    std::vector<double> t(V), x(V), cnt(V, 0.0);
-    Work w;
-    w.resize(static_cast<int>(V));
+  // Bound scratch space by team size, independent of the number of draws.
+  n_threads = std::min(n_threads, static_cast<int>(P - first));
+  std::vector<std::vector<double>> maps(n_threads, std::vector<double>(V));
+  std::vector<Work> work(n_threads);
+  for (auto& w : work) w.resize(static_cast<int>(V));
+  for (uword start = first; start < P; start += n_threads) {
+    const int batch = std::min(static_cast<uword>(n_threads), P - start);
     #ifdef _OPENMP
-    #pragma omp for schedule(dynamic, 1)
+    #pragma omp parallel for schedule(static) num_threads(n_threads)
     #endif
-    for (long pp = static_cast<long>(first); pp < static_cast<long>(P); ++pp) {
-      stat_maps(beta, sign_ptr + pp, P, s, t.data(), x.data(), /*full*/ false);
+    for (int k = 0; k < batch; ++k) {
+      stat_maps(beta, sign_ptr + start + k, P, s, maps[k].data());
+    }
+    for (int k = 0; k < batch; ++k) {
       double mt = R_NegInf;
       for (uword b = 0; b < V; ++b) {
-        const double tv = t[b];
-        if (std::isfinite(tv)) mt = std::max(mt, sp_tail_extreme(tv, tail));
-        cnt[b] += sp_tail_hit(t_obs[b], tv, tail);
+        const double tv = maps[k][b];
+        if (!std::isfinite(tv)) continue;
+        ++count_valid[b];
+        mt = std::max(mt, sp_tail_extreme(tv, tail));
+        count_unc[b] += sp_tail_hit(t_obs[b], tv, tail);
       }
-      max_t[pp] = mt;
-      if (do_tfce || do_cluster) {
-        double tm = 0.0, mm = 0.0, em = 0.0;
-        spatial_max(g, x.data(), s, w, tm, mm, em);
-        if (do_tfce) max_tfce[pp] = tm;
-        if (do_cluster) {
-          max_mass[pp] = mm;
-          max_extent[pp] = em;
-        }
-      }
+      max_t[start + k] = mt;
+      spatial_stats(maps[k], dfs, s, false);
     }
     #ifdef _OPENMP
-    #pragma omp critical
+    #pragma omp parallel for schedule(static) num_threads(n_threads)
     #endif
-    {
-      for (uword b = 0; b < V; ++b) count_unc[b] += cnt[b];
+    for (int k = 0; k < batch; ++k) {
+      double tm = 0.0, mm = 0.0, em = 0.0;
+      spatial_max(g, maps[k].data(), s, work[k], tm, mm, em);
+      if (do_tfce) max_tfce[start + k] = tm;
+      if (do_cluster) {
+        max_mass[start + k] = mm;
+        max_extent[start + k] = em;
+      }
     }
   }
 
@@ -304,24 +294,16 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
   std::sort(null_t.begin(), null_t.end());
   for (uword b = 0; b < V; ++b) {
     const double* col = beta.colptr(b);
-    double sum = 0.0, sumsq = 0.0;
-    int n = 0;
-    for (uword i = 0; i < S; ++i) {
-      const double y = col[i];
-      if (!std::isfinite(y)) continue;
-      sum += y;
-      sumsq += y * y;
-      ++n;
-    }
+    PermMoments m;
+    for (uword i = 0; i < S; ++i)
+      if (std::isfinite(col[i])) m.add(col[i]);
+    const int n = m.n;
     if (n < min_subj) {
       estimate[b] = se[b] = stat[b] = df[b] = p_perm[b] = p_fwer[b] = xs[b] = NA_REAL;
       continue;
     }
-    const double mean = sum / static_cast<double>(n);
-    double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-    if (var < 0.0 && var > -1e-10) var = 0.0;
-    estimate[b] = mean;
-    se[b] = (var > 0.0 && std::isfinite(var)) ? std::sqrt(var / static_cast<double>(n)) : NA_REAL;
+    estimate[b] = m.mean();
+    se[b] = m.se();
     stat[b] = t_obs[b];
     df[b] = static_cast<double>(n - 1);
     xs[b] = std::isfinite(x_obs[b]) ? x_obs[b] : NA_REAL;
@@ -333,8 +315,8 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
     // #{null max >= obs_ext}: the null maxima are sorted ascending.
     const auto it = std::lower_bound(null_t.begin(), null_t.end(), obs_ext);
     const double count_fwer = static_cast<double>(null_t.end() - it);
-    p_perm[b] = (count_unc[b] + 1.0) / (n_null + 1.0);
-    p_fwer[b] = (count_fwer + 1.0) / (n_null + 1.0);
+    p_perm[b] = (count_unc[b] + 1.0) / (count_valid[b] + 1.0);
+    p_fwer[b] = std::max(p_perm[b], (count_fwer + 1.0) / (n_null + 1.0));
   }
 
   return List::create(

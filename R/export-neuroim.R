@@ -57,7 +57,7 @@ as_gds.NeuroVol <- function(x,
   nspace <- neuroim2::space(x)
 
   # Handle masking
-  mask_result <- .resolve_neuroim_mask(arr, mask, vdim)
+  mask_result <- .resolve_neuroim_mask(arr, mask, vdim, nspace)
   mask_idx <- mask_result$mask_idx
   storage <- mask_result$storage
 
@@ -228,7 +228,7 @@ as_gds.NeuroVec <- function(x,
 
   # Handle masking - use first volume to determine mask
   first_vol <- arr[, , , 1]
-  mask_result <- .resolve_neuroim_mask(first_vol, mask, vdim)
+  mask_result <- .resolve_neuroim_mask(first_vol, mask, vdim, nspace)
   mask_idx <- mask_result$mask_idx
   storage <- mask_result$storage
 
@@ -382,7 +382,7 @@ gds_from_neurovols <- function(beta,
   nspace <- neuroim2::space(first_vol)
 
   # Handle masking
-  mask_result <- .resolve_neuroim_mask(as.array(first_vol), mask, vdim)
+  mask_result <- .resolve_neuroim_mask(as.array(first_vol), mask, vdim, nspace)
   mask_idx <- mask_result$mask_idx
   storage <- mask_result$storage
 
@@ -602,7 +602,7 @@ gds_from_neurovol_nested <- function(beta,
   }
 
   # Handle masking
-  mask_result <- .resolve_neuroim_mask(first_vol_arr, mask, vdim)
+  mask_result <- .resolve_neuroim_mask(first_vol_arr, mask, vdim, nspace)
   mask_idx <- mask_result$mask_idx
   storage <- mask_result$storage
 
@@ -719,7 +719,7 @@ gds_from_neurovol_nested <- function(beta,
 # Helper: Resolve mask for neuroim2 import
 # -----------------------------------------------------------------------------
 
-.resolve_neuroim_mask <- function(arr, mask, vdim) {
+.resolve_neuroim_mask <- function(arr, mask, vdim, nspace = NULL) {
   if (is.null(mask)) {
     # Default: mask to non-zero voxels
     mask_idx <- which(arr != 0)
@@ -735,9 +735,8 @@ gds_from_neurovol_nested <- function(beta,
   }
 
   if (inherits(mask, "NeuroVol")) {
-    mask_arr <- as.array(mask) > 0
-    mask_idx <- which(mask_arr)
-    return(list(mask_idx = mask_idx, storage = "packed"))
+    .check_mask_affine(neuroim2::trans(nspace), neuroim2::trans(neuroim2::space(mask)))
+    mask <- as.array(mask) > 0
   }
 
   if (is.logical(mask) && is.array(mask)) {

@@ -21,3 +21,8 @@ generic falls back to \code{\link[neuroim2:space-methods]{neuroim2::space()}} wh
 that attaching \pkg{fmrigds} does not mask \code{neuroim2::space()} on the search
 path.
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+space(g)$labels
+}

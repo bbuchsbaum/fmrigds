@@ -30,10 +30,9 @@ write_gds_h5 <- function(gds,
   }
 
   if (!is.null(gds$row_data) && nrow(gds$row_data) && ncol(gds$row_data)) {
-    rd <- gds$row_data
-    sample_ids <- sample_labels(gds) %||% as.character(seq_len(nrow(rd)))
-    if (is.null(rownames(rd))) rownames(rd) <- sample_ids
-    .write_h5_axis_table(axes, "samples_table", rd[sample_ids, , drop = FALSE])
+    # The constructor aligns row_data to the assay axis. Display labels
+    # such as ROI numbers must never trigger a second join here.
+    .write_h5_axis_table(axes, "samples_table", gds$row_data)
   }
 
   kdata <- contrast_data(gds)
@@ -81,8 +80,11 @@ write_gds_h5 <- function(gds,
 
   metadata_group <- g$create_group("metadata")
   on.exit(metadata_group$close(), add = TRUE)
-  meta_json <- jsonlite::toJSON(.serialize_metadata(gds$metadata), auto_unbox = TRUE, null = "null")
+  metadata <- gds$metadata
+  if (isTRUE(attr(gds$assays[["var"]], "synthetic_unit_variance"))) metadata$synthetic_var <- TRUE
+  meta_json <- jsonlite::toJSON(.serialize_metadata(metadata), auto_unbox = TRUE, null = "null")
   metadata_group$create_dataset("json", meta_json)
+  metadata_group$create_dataset("synthetic_var", as.integer(isTRUE(metadata$synthetic_var)))
 
   prov_group <- g$create_group("provenance")
   on.exit(prov_group$close(), add = TRUE)
@@ -160,7 +162,19 @@ write_gds_h5 <- function(gds,
   tbl <- parent_group$create_group(group_name)
   on.exit(tbl$close())
   schema <- lapply(colnames(df), function(nm) {
-    prepared <- .prepare_col_data_column(df[[nm]])
+    x <- df[[nm]]
+    if (is.factor(x)) {
+      # Integer codes preserve missing observations. Keep levels (including
+      # unused ones) and any explicit contrast matrix independent of locale.
+      ct <- attr(x, "contrasts", exact = TRUE)
+      spec <- list(levels = levels(x), ordered = is.ordered(x),
+                   contrasts = ct, columns = colnames(ct))
+      ds <- tbl$create_dataset(nm, as.integer(x))
+      ds$close()
+      return(list(name = nm, type = "factor", spec = as.character(
+        jsonlite::toJSON(spec, digits = NA, null = "null"))))
+    }
+    prepared <- .prepare_col_data_column(x)
     ds <- tbl$create_dataset(nm, prepared$data)
     ds$close()
     list(name = nm, type = prepared$type)

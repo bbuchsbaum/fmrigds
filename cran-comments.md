@@ -1,22 +1,29 @@
-## Submission notes
+## Submission status
 
-* First submission.
-* `fmridataset`, `multidesign`, `neurotabs` and `neurothresh`
-  are optional (Suggests) and are available from
-  <https://bbuchsbaum.r-universe.dev> (declared in `Additional_repositories`).
-  All uses are guarded with `requireNamespace()` and the corresponding tests
-  are skipped when they are absent.
-* Before uploading, remove the `Remotes:` field from DESCRIPTION (it is used
-  only by GitHub Actions dependency resolution).
-* OpenMP kernels default to at most two threads; set
-  `options(fmrigds.threads = n)` to change this.
+First submission, version 0.1.0.
 
-## R CMD check results
+On 14 December 2026 the incoming check found all five optional packages
+from <https://bbuchsbaum.r-universe.dev>. I installed `fmristore` 0.2.0,
+`fmridataset` 0.11.0.9000, `multidesign` 0.1.0.9000, `neurotabs` 0.0.0.9000
+and `neurothresh` 0.1.0 from that repository's source index.
 
-Local check (R 4.3.3, Ubuntu 24.04, `_R_CHECK_LIMIT_CORES_=true`):
-0 errors | 0 warnings | 2 notes
+The frame interface requires `fmridataset` 0.11.0.9000 or newer and
+`multidesign` 0.1.0.9000 or newer. Tests skip older versions.
+GitHub dependency references live in the CI workflows. The package
+defaults to at most two OpenMP threads.
 
-* New submission / Suggests not available for checking: the r-universe
-  packages listed above.
-* Installed package size: about 4 MB of `libs` (RcppArmadillo kernels) and
-  about 5 MB of `doc`, because each HTML vignette embeds the bundled web fonts.
+## Local check on 14 December 2026
+
+R CMD check --as-cran on macOS arm64 with R 4.5.1 completed with
+0 errors, 1 warning and 3 notes. Examples, tests, vignette rebuilding
+and the PDF manual passed.
+
+- The install warning came from R's R_ext/Boolean.h. Apple clang 21
+  reported an unknown diagnostic group (-Wfixed-enum-extension).
+- The incoming note identified the new submission, the optional
+  dependencies above and two PMC URLs returning HTTP 203 in the
+  repeated-measures vignette.
+- The timestamp check could not verify the current time.
+- HTML validation was skipped because the local HTML Tidy is outdated.
+
+The installed doc directory measured 2.8 MB.

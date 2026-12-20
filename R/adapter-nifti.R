@@ -277,6 +277,7 @@ register_nifti_adapter <- function() {
       stop("mask must be a file path or NeuroVol object", call. = FALSE)
     }
 
+    .check_mask_affine(neuroim2::trans(meta), neuroim2::trans(neuroim2::space(mask_vol)))
     # Convert to logical bitmap (1 = included, 0 = excluded)
     mask_bitmap <- as.array(mask_vol) > 0
     if (!identical(as.integer(dim(mask_bitmap))[1:3], spatial_dim) || length(dim(mask_bitmap)) != 3L) {

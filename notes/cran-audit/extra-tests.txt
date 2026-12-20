@@ -1,0 +1,8 @@
+[ FAIL 0 | WARN 0 | SKIP 3 | PASS 3946 ]
+
+══ Skipped tests (3) ═══════════════════════════════════════════════════════════
+• neurothresh header not installed (1): 'test-perm-spatial.R:154:3'
+• neurothresh without compiled TFCE (1): 'test-perm-spatial.R:120:3'
+• On Mac (1): 'test-omp-fork.R:6:3'
+
+[ FAIL 0 | WARN 0 | SKIP 3 | PASS 3946 ]

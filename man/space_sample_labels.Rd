@@ -15,3 +15,7 @@ Space object of type "sample_labels"
 \description{
 Create a simple label space for tabular samples
 }
+\examples{
+s <- space_sample_labels(c("left", "right"))
+s$labels
+}

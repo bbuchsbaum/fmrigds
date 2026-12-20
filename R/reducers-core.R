@@ -86,41 +86,36 @@
 
 .meta_re_tau2_reml <- function(y, v, eps = 1e-12) {
   v <- pmax(v, eps)
-  # The restricted likelihood tends to -Inf as tau2 tends to infinity.  Grow
-  # a finite bracket from the observed effect/variance scale so unusual units
-  # do not impose an arbitrary heterogeneity ceiling.
-  # Do not seed the bracket from max(v), or the unweighted spread of y: one
-  # very imprecise outlier can be arbitrarily large while the likelihood peak
-  # is near zero.  Inverse-variance weighted spread is on the relevant scale;
-  # adaptive expansion still reaches large tau2 values when the precise
-  # observations require it.
-  w0 <- 1 / v
-  mu0 <- sum(w0 * y) / sum(w0)
-  weighted_spread <- sum(w0 * (y - mu0)^2) / sum(w0)
-  scale <- max(c(weighted_spread, stats::median(v), eps), na.rm = TRUE)
-  upper <- scale
-  fu <- .meta_re_reml_objective(upper, y, v)
-  for (i in seq_len(60L)) {
-    next_upper <- upper * 2
-    fnext <- .meta_re_reml_objective(next_upper, y, v)
-    # A downhill next endpoint only proves the mode lies below it, not below
-    # `upper`; retain it in the final interval before stopping.
-    if (!is.finite(fnext)) break
-    if (fnext <= fu) {
-      upper <- next_upper
-      break
-    }
-    upper <- next_upper
-    fu <- fnext
+  if (all(v == v[1L])) return(max(0, stats::var(y) - v[1L]))
+
+  # Twice the REML score is y' P^2 y - tr(P), with P the weighted
+  # residual projection. P' = -P^2, so BOTH terms decrease with tau2.
+  # Bound the score on an interval by evaluating the two terms at
+  # opposite ends. This allows multiple maxima without assuming unimodality.
+  y <- y - mean(y)
+  upper <- sum(y^2)
+  if (upper == 0) return(0)
+  # Above ||y||^2, y' P^2 y <= ||y||^2 * tr(P) / tau2 < tr(P).
+  if (!is.finite(upper)) stop("REML effect range too large. Rescale the data.", call. = FALSE)
+  terms <- function(t) {
+    w <- 1 / (v + t)
+    sw <- sum(w)
+    r <- w * (y - sum(w * y) / sw)
+    # Sum pair products without subtracting nearly equal large numbers.
+    m <- which.max(w)
+    rest <- w[-m]
+    trace <- (w[m] * sum(rest) + sum(rest * (sw - rest))) / sw
+    c(sum(r^2), trace)
   }
-  fit <- stats::optimize(
-    function(tau2) -.meta_re_reml_objective(tau2, y, v),
-    interval = c(0, upper),
-    tol = max(.Machine$double.eps * upper, scale * 1e-10)
-  )
-  # optimize() does not guarantee that an endpoint is returned.  Compare it
-  # explicitly so zero heterogeneity remains exactly zero where warranted.
-  candidates <- c(0, fit$minimum, upper)
+  scale <- min(v)
+  peaks <- function(lo, hi, left, right) {
+    if (left[1L] < right[2L] || right[1L] > left[2L]) return(numeric())
+    if (hi - lo <= 1e-10 * (scale + lo)) return((lo + hi) / 2)
+    mid <- if (hi > 4 * (lo + scale)) sqrt(lo + scale) * sqrt(hi) else (lo + hi) / 2
+    center <- terms(mid)
+    c(peaks(lo, mid, left, center), peaks(mid, hi, center, right))
+  }
+  candidates <- c(0, peaks(0, upper, terms(0), terms(upper)))
   values <- vapply(candidates, .meta_re_reml_objective, numeric(1), y = y, v = v)
   candidates[[which.max(values)]]
 }
@@ -359,10 +354,17 @@ core_stouffer_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, o
   .stouffer_fallback(z, weights = w, min_subj = opts$min_subjects %||% 1L)
 }
 
+.validate_combiner_p <- function(p) {
+  if (!is.numeric(p) || any(p < 0 | p > 1, na.rm = TRUE)) {
+    stop("Combiner p-values must be in [0, 1] or missing.", call. = FALSE)
+  }
+}
+
 core_fisher_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, opts = list(), p) {
   if (exists("fisher_combine_cpp", mode = "function")) { # nocov start
     return(fisher_combine_cpp(p, min_subj = opts$min_subjects %||% 1L))
   } # nocov end
+  .validate_combiner_p(p)
   k <- colSums(is.finite(p))
   X2 <- -2 * colSums(log(p), na.rm = TRUE)
   dfc <- 2 * k
@@ -396,11 +398,16 @@ core_lancaster_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, 
   if (exists("lancaster_combine_cpp", mode = "function")) { # nocov start
     return(lancaster_combine_cpp(p, dfw = w, min_subj = opts$min_subjects %||% 1L))
   } # nocov end
+  .validate_combiner_p(p)
   .lancaster_fallback(p, dfw = w, min_subj = opts$min_subjects %||% 1L)
 }
 
 .perm_tail_code <- function(alternative) {
   alt <- alternative %||% "two.sided"
+  if (!is.character(alt) || length(alt) != 1L || is.na(alt) ||
+      !alt %in% c("two.sided", "less", "greater")) {
+    stop("options$alternative must be one of \"two.sided\", \"less\", or \"greater\"", call. = FALSE)
+  }
   if (identical(alt, "less")) 1L else if (identical(alt, "greater")) 2L else 0L
 }
 
@@ -438,8 +445,7 @@ core_lancaster_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, 
 }
 
 .make_group_matrix <- function(group, n_perm, seed = NULL, include_observed = TRUE) {
-  g <- as.integer(group)
-  if (!all(g %in% c(0L, 1L))) stop("Two-sample permutation group must encode two groups as 0/1", call. = FALSE)
+  g <- .perm_validate_group(group)
   n_perm <- as.integer(n_perm)
   if (!is.finite(n_perm) || n_perm < 1L) stop("options$n_perm must be a positive integer", call. = FALSE)
   out <- .perm_with_seed(seed, {
@@ -450,8 +456,60 @@ core_lancaster_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, 
   out
 }
 
+.perm_validate_group <- function(group, n_subject = NULL, context = "perm:twosample") {
+  if (!is.numeric(group) || is.object(group) || any(!is.finite(group)) ||
+      any(group != as.integer(group)) || !all(group %in% c(0, 1))) {
+    stop(context, " group must be a finite integer 0/1 vector", call. = FALSE)
+  }
+  g <- as.integer(group)
+  if (!is.null(n_subject) && length(g) != n_subject) {
+    stop(context, " group has length ", length(g), " but there are ", n_subject, " subjects", call. = FALSE)
+  }
+  if (sum(g == 0L) < 2L || sum(g == 1L) < 2L) {
+    stop(context, " requires at least two subjects in each group", call. = FALSE)
+  }
+  g
+}
+
+.perm_validate_matrix <- function(x, values, n_subject, name, context) {
+  if (!is.matrix(x) || !is.numeric(x) || is.object(x) ||
+      ncol(x) != n_subject || nrow(x) < 1L || any(!is.finite(x)) ||
+      any(x != as.integer(x)) || !all(x %in% values)) {
+    stop(context, " ", name, " must be a nonempty numeric matrix with ",
+         n_subject, " columns and entries ", paste(values, collapse = "/"), call. = FALSE)
+  }
+  storage.mode(x) <- "integer"
+  x
+}
+
+.perm_validate_beta <- function(beta, context) {
+  if (!is.matrix(beta) || !is.numeric(beta) || any(is.infinite(beta))) {
+    stop(context, " outcomes must be finite, NA or NaN.", call. = FALSE)
+  }
+  beta
+}
+
+.perm_min_count <- function(x, max_n, name, context, minimum = 1L) {
+  if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x != as.integer(x) ||
+      x < minimum || x > max_n) {
+    stop(context, " options$", name, " must be an integer from ", minimum, " through ", max_n, call. = FALSE)
+  }
+  as.integer(x)
+}
+
+# Translation leaves all permutation t statistics unchanged while avoiding
+# catastrophic cancellation in uncentered sum-of-squares calculations.
+.perm_center_columns <- function(beta) {
+  center <- beta[1L, ]
+  for (j in which(is.na(center))) {
+    i <- which(!is.na(beta[, j]))[1L]
+    if (!is.na(i)) center[j] <- beta[i, j]
+  }
+  sweep(beta, 2L, center, "-")
+}
+
 .infer_two_sample_group <- function(X, opts = list(), context = "perm:twosample") {
-  group <- opts$group %||% NULL
+  group <- opts[["group"]] %||% NULL
   if (!is.null(group)) {
     f <- as.factor(group)
     if (nlevels(f) != 2L) stop("options$group must contain exactly two groups", call. = FALSE)
@@ -503,6 +561,8 @@ core_lancaster_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, 
 
 core_perm_onesample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, opts = list()) {
   if (is.null(beta)) stop("perm:onesample requires beta", call. = FALSE)
+  beta <- .perm_validate_beta(beta, "perm:onesample")
+  min_subj <- .perm_min_count(opts$min_subjects %||% 2L, nrow(beta), "min_subjects", "perm:onesample")
   n_perm <- opts$n_perm %||% 5000L
   include_observed <- opts$include_observed %||% FALSE
   generated <- is.null(opts$signs)
@@ -512,8 +572,12 @@ core_perm_onesample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
     seed = opts$seed %||% NULL,
     include_observed = include_observed
   )
-  storage.mode(signs) <- "integer"
+  signs <- .perm_validate_matrix(signs, c(-1L, 1L), nrow(beta), "options$signs", "perm:onesample")
   skip_first <- .perm_first_row_is_identity(signs, rep(1L, nrow(beta)), generated, include_observed)
+  if (nrow(signs) - as.integer(skip_first) < 1L) {
+    stop("perm:onesample needs at least one null sign flip", call. = FALSE)
+  }
+  opts$min_subjects <- min_subj
   tail <- .perm_tail_code(opts$alternative %||% "two.sided")
   spatial <- .perm_spatial_options(opts, n_subject = nrow(beta))
   if (!is.null(spatial)) {
@@ -525,7 +589,7 @@ core_perm_onesample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
       beta,
       signs,
       tail = tail,
-      min_subj = opts$min_subjects %||% 2L,
+      min_subj = min_subj,
       skip_first = skip_first
     )
   } else {
@@ -536,7 +600,9 @@ core_perm_onesample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
 
 core_perm_twosample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, opts = list()) {
   if (is.null(beta)) stop("perm:twosample requires beta", call. = FALSE)
-  group <- .infer_two_sample_group(X, opts)
+  beta <- .perm_validate_beta(beta, "perm:twosample")
+  group <- .perm_validate_group(.infer_two_sample_group(X, opts), nrow(beta))
+  min_group <- .perm_min_count(opts$min_group %||% 2L, min(sum(group == 0L), sum(group == 1L)), "min_group", "perm:twosample", minimum = 2L)
   n_perm <- opts$n_perm %||% 5000L
   include_observed <- opts$include_observed %||% TRUE
   generated <- is.null(opts$group_mat)
@@ -546,19 +612,26 @@ core_perm_twosample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
     seed = opts$seed %||% NULL,
     include_observed = include_observed
   )
-  storage.mode(group_mat) <- "integer"
+  group_mat <- .perm_validate_matrix(group_mat, c(0L, 1L), nrow(beta), "options$group_mat", "perm:twosample")
+  if (any(rowSums(group_mat) != sum(group))) {
+    stop("perm:twosample options$group_mat must preserve the observed group sizes", call. = FALSE)
+  }
   skip_first <- .perm_first_row_is_identity(group_mat, group, generated, include_observed)
+  if (nrow(group_mat) - as.integer(skip_first) < 1L) {
+    stop("perm:twosample needs at least one null relabelling", call. = FALSE)
+  }
   tail <- .perm_tail_code(opts$alternative %||% "two.sided")
+  centered <- .perm_center_columns(beta)
   if (exists("perm_twosample_t_cpp", mode = "function")) { # nocov start
     # The observed statistic is always computed from the true labelling
     # `group`, never from row 1 of `group_mat`.
     res <- perm_twosample_t_cpp(
-      beta,
+      centered,
       group_mat,
       group = as.integer(group),
       tail = tail,
       welch = identical((opts$variance %||% "welch"), "welch"),
-      min_group = opts$min_group %||% 2L,
+      min_group = min_group,
       skip_first = skip_first
     )
   } else {
@@ -686,6 +759,7 @@ register_core_reducers <- function() {
   )
   register_reducer(
     name = "meta:fe_reg",
+    subject_options = c(X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) {
       if (is.null(X)) stop("meta:fe_reg requires X (subjects x p) in options$X", call. = FALSE)
       eps <- opts$eps %||% 1e-12
@@ -737,6 +811,7 @@ register_core_reducers <- function() {
   )
   register_reducer(
     name = "meta:re_reg",
+    subject_options = c(X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) {
       .add_meta_reg_z_p(core_meta_re_reg_dl_kernel(beta, var, X, df, opts))
     },
@@ -759,6 +834,7 @@ register_core_reducers <- function() {
   )
   register_reducer(
     name = "combine:stouffer",
+    subject_options = c(weights = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_stouffer_kernel(beta, var, X, df, opts, z = z),
     requires = c("z"),
     provides = c("z_g", "p_g"),
@@ -789,6 +865,7 @@ register_core_reducers <- function() {
   )
   register_reducer(
     name = "combine:lancaster",
+    subject_options = c(dfw = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_lancaster_kernel(beta, var, X, df, opts, p = p, dfw = opts$dfw),
     requires = c("p"),
     provides = c("p_g", "chi2", "df"),
@@ -805,6 +882,7 @@ register_core_reducers <- function() {
 
   register_reducer(
     name = "perm:onesample",
+    subject_options = c(signs = 2L, spatial = 0L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_perm_onesample_kernel(beta, var, X, df, opts),
     requires = c("beta"),
     provides = c("beta_g", "se_g", "t_g", "df", "p_g", "p_perm", "p_fwer"),
@@ -844,6 +922,7 @@ register_core_reducers <- function() {
 
   register_reducer(
     name = "perm:twosample",
+    subject_options = c(group = 1L, group_mat = 2L, X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_perm_twosample_kernel(beta, var, X, df, opts),
     requires = c("beta", "X"),
     provides = c("beta_g", "se_g", "t_g", "df", "p_g", "p_perm", "p_fwer"),
@@ -871,6 +950,7 @@ register_core_reducers <- function() {
 
   register_reducer(
     name = "ttest:welch",
+    subject_options = c(group = 1L, X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) core_ttest_welch_kernel(beta, var, X, df, opts),
     requires = c("beta", "X"),
     provides = c("beta_g", "var_g", "se_g", "t_g", "df", "z_g", "p_g", "n0", "n1"),
@@ -894,6 +974,7 @@ register_core_reducers <- function() {
   # OLS across subjects per sample (voxelwise)
   register_reducer(
     name = "ols:voxelwise",
+    subject_options = c(X = 1L),
     fun = function(beta, var, X, z, p, df, df1, df2, opts) {
       if (is.null(X)) stop("ols:voxelwise requires X (subjects x p) in options$X or via formula", call. = FALSE)
       ret <- opts$return_cov %||% "none"

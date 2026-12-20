@@ -20,5 +20,13 @@ Either a list of arrays (when \code{assays} provided) or a small \code{gds}
 Executes the plan with a small sample block to quickly inspect shapes or
 values. If \code{assays} is provided, returns raw arrays from the adapter stage
 (pre-operations); otherwise returns a realised GDS of the small block after
-applying plan nodes.
+applying plan nodes. Preview skips all output writes.
+}
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+target <- tempfile(fileext = ".csv")
+preview(write_out(p, target, "csv"), n = 1)
+stopifnot(!file.exists(target))
 }

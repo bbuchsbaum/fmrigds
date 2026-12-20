@@ -103,77 +103,17 @@ generate_parcellated_fixture <- function(
   n_time_run2 = 12
 ) {
   output_path <- .fixture_path(output_path)
-  if (!requireNamespace("neuroim2", quietly = TRUE)) {
-    stop("neuroim2 package required")
-  }
-  if (!requireNamespace("fmristore", quietly = TRUE)) {
-    stop("fmristore package required")
-  }
-
-  message("Generating H5ParcellatedScan fixture: ", output_path)
-
-  # Use fmristore's existing comprehensive helper
-  # This creates a complete multi-scan parcellated file
-  fmristore:::create_minimal_h5_for_H5ParcellatedMultiScan(
-    file_path = output_path,
-    master_mask_dims = mask_dims,
-    num_master_clusters = n_clusters,
-    n_time_run1 = n_time_run1,
-    n_time_run2 = n_time_run2
-  )
-
-  # WORKAROUND: fmristore helper writes cluster_map as 1D array of IDs
-  # We need to convert it to 3D cluster_map matching mask dimensions
-  if (!requireNamespace("hdf5r", quietly = TRUE)) {
-    stop("hdf5r package required")
-  }
-
-  h5 <- hdf5r::H5File$new(output_path, mode = "r+")
+  # Write only the public HDF5 layout read by the parcellated adapter.
+  h5 <- hdf5r::H5File$new(output_path, mode = "w")
   on.exit(h5$close_all())
-
-  # Read existing 1D cluster_ids
-  if (h5$exists("/cluster_ids")) {
-    cluster_ids <- as.integer(h5$open("/cluster_ids")$read())
-
-    # Read mask to get dimensions
-    mask <- h5$open("/mask")$read()
-    mask_dims_actual <- dim(mask)
-
-    # Create 3D cluster_map by assigning voxels to clusters
-    set.seed(12345)  # Reproducible
-    cluster_map_3d <- array(0L, dim = mask_dims_actual)
-
-    # Assign masked voxels to clusters
-    masked_idx <- which(mask > 0)
-    n_masked <- length(masked_idx)
-
-    if (n_masked > 0 && length(cluster_ids) > 0) {
-      # Distribute masked voxels among clusters
-      assignments <- sample(cluster_ids, n_masked, replace = TRUE)
-      cluster_map_3d[masked_idx] <- assignments
-    }
-
-    # Delete old 1D cluster_map if exists
-    if (h5$exists("/cluster_map")) {
-      h5$link_delete("/cluster_map")
-    }
-
-    # Write new 3D cluster_map
-    # Ensure cluster_map_3d has correct dimensions and storage mode
-    cluster_map_3d <- array(as.integer(cluster_map_3d), dim = mask_dims_actual)
-
-    # Use simple bracket assignment which should preserve dimensions
-    h5[["cluster_map"]] <- cluster_map_3d
-
-    message("  Fixed: cluster_map is now 3D ", paste(mask_dims_actual, collapse="x"))
+  h5[["cluster_map"]] <- array(rep_len(seq_len(n_clusters), prod(mask_dims)), mask_dims)
+  scans <- h5$create_group("scans")
+  for (run in 1:2) {
+    n <- c(n_time_run1, n_time_run2)[run]
+    group <- scans$create_group(paste0("run", run))
+    group[["data"]] <- matrix(seq_len(n_clusters * n), nrow = n_clusters)
   }
-
-  # Explicitly flush and close
-  if (h5$is_valid) {
-    h5$flush()
-    h5$close_all()
-  }
-  on.exit(NULL)
+  h5$flush()
 
   file_size <- file.info(output_path)$size
   message("  Created: ", basename(output_path), " (",

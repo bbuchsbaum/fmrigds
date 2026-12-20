@@ -1,4 +1,23 @@
-# fmrigds (development version)
+# fmrigds 0.1.0
+
+- Subject and contrast blocks keep their labels and covariates. A changed
+  tabular source order now requires rebuilding the plan. Preview skips writes.
+  Custom reducers declare subject dimensions via `subject_options`.
+- Tabular exports retain synthetic variance flags and reject column collisions.
+  Linear maps check axis order and voxel indices must be unique integers.
+- HDF5 stores retain factor levels, contrasts and synthetic variance flags.
+  Rebuild older files from source if factor levels were lost.
+- Saved plans retain typed inputs, matrix options and NIfTI mask details.
+  New files use typed JSON. Legacy serialized objects require explicit trust.
+  Plan digests include the source probe, data tables and adapter columns.
+- Voxel masks must match the image affine. Mask unions fill absent voxels
+  with missing values on a common grid.
+- REML compares competing likelihood peaks. OLS case deletion preserves
+  residual degrees of freedom where the subject had no observation.
+  Fisher and Lancaster reject probabilities outside the unit interval.
+- Permutation tests accept missing values including NaN. Marginal tests use
+  estimable draws. Joint maxima use the full family and all draws. Invalid
+  resampling matrices are rejected. Sign flips use centred sums of squares.
 
 - Spatial maps and alignments use only nonzero coefficients, including for
   missing input effects and variances. Sparse operators retain sparse storage

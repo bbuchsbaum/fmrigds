@@ -32,3 +32,6 @@ An object of class \code{c("space_voxel", "gds_space")}
 \description{
 Create a voxel space descriptor
 }
+\examples{
+space_voxel(c(2, 2, 1), diag(4), mask_idx = c(1, 4), storage = "packed")
+}

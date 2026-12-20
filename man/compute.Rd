@@ -23,7 +23,9 @@ compute(
 
 \item{sink_options}{Optional list of sink-specific options}
 
-\item{block}{Optional list specifying block indices to request from the adapter}
+\item{block}{Optional list of sample, subject and contrast indices on the
+source axes. Subject-level reducer inputs such as \code{options$X} and
+\code{options$group} should follow the planned subject order before blocking.}
 
 \item{assays}{Optional character vector to return raw arrays instead of GDS object}
 
@@ -34,4 +36,12 @@ A realised \code{\link{gds}} object
 }
 \description{
 Materialise a plan into a realised GDS
+}
+\examples{
+d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+                 contrast = "task", stringsAsFactors = FALSE)
+d$beta <- 1:6
+d$var <- 1
+plan <- gds(d, format = "tabular")
+assay(compute(plan, block = list(subject = 3:1)), "beta")
 }

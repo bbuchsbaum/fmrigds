@@ -63,6 +63,7 @@ register_tabular_adapter <- function() {
   # Alias: roi_col overrides sample_col if provided
   sample_col <- roi_col %||% sample_col
   df <- handle$data
+  synthetic_var <- .tabular_synthetic_variance(df)
   # Required axes columns must exist
   axes_needed <- c(subject_col, sample_col, contrast_col)
   missing_axes <- setdiff(axes_needed, names(df))
@@ -86,7 +87,7 @@ register_tabular_adapter <- function() {
   )
 
   dims <- gds_dims(sample = length(samples), subject = length(subjects), contrast = length(contrasts))
-  space <- space %||% space_sample_labels(labels = samples)
+  space <- space %||% space_sample_labels(labels = as.character(samples))
 
   out <- list(
     assays = names(present_effects),
@@ -97,11 +98,13 @@ register_tabular_adapter <- function() {
     maps = list(),
     metadata = list(
       schema_version = "0.1.0",
-      source_file = handle$path
+      source_file = handle$path,
+      synthetic_var = synthetic_var
     ),
     contrast_data = contrast_data,
     columns = list(
       effect_cols = present_effects,
+      sample_ids = as.character(samples),
       subject_col = subject_col,
       sample_col = sample_col,
       contrast_col = contrast_col,
@@ -109,6 +112,37 @@ register_tabular_adapter <- function() {
     )
   )
   probe_contract(out)
+}
+
+# Tabular exports carry this repeated marker because CSV and Parquet do not
+# have a shared metadata representation that survives their usual readers.
+# Reject malformed markers rather than treating an arbitrary non-zero value as
+# permission to use placeholder variances.
+.tabular_synthetic_variance <- function(df) {
+  marker <- ".fmrigds_synthetic_var"
+  if (!marker %in% names(df)) return(FALSE)
+  value <- df[[marker]]
+  if (is.factor(value)) value <- as.character(value)
+  if (is.logical(value)) {
+    parsed <- value
+  } else if (is.numeric(value) || is.integer(value)) {
+    if (any(!is.finite(value)) || any(!value %in% 0:1)) {
+      stop("Invalid .fmrigds_synthetic_var marker in tabular data", call. = FALSE)
+    }
+    parsed <- as.logical(value)
+  } else if (is.character(value)) {
+    parsed <- tolower(value)
+    if (any(!parsed %in% c("true", "false"))) {
+      stop("Invalid .fmrigds_synthetic_var marker in tabular data", call. = FALSE)
+    }
+    parsed <- parsed == "true"
+  } else {
+    stop("Invalid .fmrigds_synthetic_var marker in tabular data", call. = FALSE)
+  }
+  if (anyNA(parsed) || length(unique(parsed)) != 1L) {
+    stop(".fmrigds_synthetic_var must be one non-missing value for the whole table", call. = FALSE)
+  }
+  isTRUE(parsed[[1L]])
 }
 
 .tabular_read <- function(handle,
@@ -186,7 +220,13 @@ register_tabular_adapter <- function() {
       match(df[[subject_col]], subjects),
       match(df[[contrast_col]], contrasts)
     )
-    arr[idx] <- suppressWarnings(as.numeric(df[[col]]))
+    values <- df[[col]]
+    if (is.factor(values)) values <- as.character(values)
+    numeric_values <- suppressWarnings(as.numeric(values))
+    if (any(is.na(numeric_values) & !is.na(values))) {
+      stop("Non-numeric values in assay column ", col, call. = FALSE)
+    }
+    arr[idx] <- numeric_values
     arr
   })
   names(result) <- assays

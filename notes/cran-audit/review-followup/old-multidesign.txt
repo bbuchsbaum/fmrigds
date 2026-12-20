@@ -1,0 +1,28 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+[1] ‘0.1.0’
+[1] ‘0.11.0.9000’
+[1] "Frame-native group analysis requires the suggested package 'multidesign', which is missing or outdated. Install from GitHub, e.g. remotes::install_github(c(\"bbuchsbaum/multidesign\"))."
+frame-fit: S
+frame-gds-projection: S
+review-exam: SS..........................................S...............
+
+══ Skipped ═════════════════════════════════════════════════════════════════════
+1. (code run outside of `test_that()`) ('test-frame-fit.R:2:1') - Reason: Installed multidesign is version 0.1.0; but 0.1.0.9000 is required
+
+2. (code run outside of `test_that()`) ('test-frame-gds-projection.R:2:1') - Reason: Installed multidesign is version 0.1.0; but 0.1.0.9000 is required
+
+3. as_fmri_frame regenerates stale projection IDs after reduce() ('test-review-exam.R:53:3') - Reason: Installed multidesign is version 0.1.0; but 0.1.0.9000 is required
+
+4. as_fmri_frame does not misattach stored IDs after a subject reorder ('test-review-exam.R:77:3') - Reason: Installed multidesign is version 0.1.0; but 0.1.0.9000 is required
+
+5. as_fmri_frame keeps dense voxel GDS support on the full grid ('test-review-exam.R:302:3') - Reason: Installed multidesign is version 0.1.0; but 0.1.0.9000 is required
+
+══ DONE ════════════════════════════════════════════════════════════════════════
+Warning message:
+package ‘testthat’ was built under R version 4.5.2 

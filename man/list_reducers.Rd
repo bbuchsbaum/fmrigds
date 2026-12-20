@@ -12,6 +12,9 @@ A sorted character vector of registered reducer names.
 \description{
 List registered reducers
 }
+\examples{
+grep("^meta:", list_reducers(), value = TRUE)
+}
 \seealso{
 \code{\link[=list_assays]{list_assays()}} to preview a reducer's output assays.
 }

@@ -1,0 +1,337 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+Package /private/tmp/fmri-recheck.0QN3Sb/final/install/fmrigds 
+
+ A subject reversal 
+  id value
+1 s6     6
+2 s5     5
+3 s4     4
+4 s3     3
+5 s2     2
+6 s1     1
+
+ A short block 
+[1] "s2" "s3" "s4"
+
+ A contrast reversal 
+ last first 
+    2     1 
+
+ B synthetic variance 
+[1] "Reducer 'fixed' is variance-weighted, but this GDS carries only a synthetic unit-variance placeholder (beta/stat maps ingested without standard errors), so the group standard errors would be meaningless. Use an unweighted reducer such as method = \"ols:voxelwise\" (e.g. one_sample()/group_ols()), or supply real standard errors via nifti_source(se = ...)."
+ERROR: Reducer 'fixed' is variance-weighted, but this GDS carries only a synthetic unit-variance placeholder (beta/stat maps ingested without standard errors), so the group standard errors would be meaningless. Use an unweighted reducer such as method = "ols:voxelwise" (e.g. one_sample()/group_ols()), or supply real standard errors via nifti_source(se = ...). 
+Warning message:
+No variance or SE provided; using unit variance as a synthetic placeholder. This is only valid for unweighted reducers such as method = "ols:voxelwise" (e.g. one_sample()/group_ols()); variance-weighted reducers (fixed/random/meta:*) will refuse it. Supply real SE (e.g. nifti_source(se = ...)) for meta-analysis. 
+
+ C H5 row data 
+      score
+left     42
+right    75
+
+ D two-sample exact null 
+      valid       total conditional 
+ 12.0000000  20.0000000   0.3333333 
+      t_g    p_perm    p_fwer 
+4.2426407 0.3333333 0.3333333 
+
+ E invalid flips 
+ERROR: perm:onesample options$signs must be a nonempty numeric matrix with 6 columns and entries -1/1 
+
+ F missing group 
+ERROR: perm:twosample group must be a finite integer 0/1 vector 
+
+ G invalid p 
+ERROR: Combiner p-values must be in [0, 1] or missing. 
+
+ H factor effect 
+, , c
+
+   a  b
+x 10 20
+
+
+ I se map 
+ERROR: map_to requires beta/var or an explicit combiner when only test statistics are available. 
+
+ J FDR Fisher 
+$p_g
+, , 1
+
+           [,1]
+[1,] 0.09824046
+
+
+$chi2
+, , 1
+
+         [,1]
+[1,] 7.824046
+
+
+$df
+, , 1
+
+     [,1]
+[1,]    4
+
+
+$p
+, , 1
+
+           [,1]
+[1,] 0.09824046
+
+
+$q
+, , 1
+
+           [,1]
+[1,] 0.09824046
+
+
+
+ K subset covariance 
+samples  packed 
+      1       2 
+
+ L permutation shift 
+   original     shifted reference.t 
+   3.098387    3.098387    3.098387 
+R version 4.5.1 (2025-06-13)
+Platform: aarch64-apple-darwin20
+Running under: macOS 27.2
+
+Matrix products: default
+BLAS:   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib 
+LAPACK: /Library/Frameworks/R.framework/Versions/4.5-arm64/Resources/lib/libRlapack.dylib;  LAPACK version 3.12.1
+
+locale:
+[1] C.UTF-8/C.UTF-8/C.UTF-8/C/C.UTF-8/C.UTF-8
+
+time zone: America/Toronto
+tzcode source: internal
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods   base     
+
+other attached packages:
+[1] fmrigds_0.1.0
+
+loaded via a namespace (and not attached):
+ [1] neurotabs_0.0.0.9000 generics_0.1.4       mmap_0.6-26         
+ [4] stringi_1.8.9        lattice_0.22-7       digest_0.6.39       
+ [7] magrittr_2.0.5       bigstatsr_1.6.2      grid_4.5.1          
+[10] RColorBrewer_1.1-3   iterators_1.0.14     rmio_0.4.0          
+[13] fastmap_1.2.0        foreach_1.5.2        doParallel_1.0.17   
+[16] jsonlite_2.0.0       Matrix_1.7-3         RNifti_1.10.0       
+[19] purrr_1.2.2          deflist_0.2.0        scales_1.4.0        
+[22] codetools_0.2-20     cli_3.6.6            rlang_1.3.0         
+[25] cowplot_1.2.0        bit64_4.8.6          splines_4.5.1       
+[28] cachem_1.1.0         yaml_2.3.12          flock_0.7           
+[31] tools_4.5.1          parallel_4.5.1       memoise_2.0.1       
+[34] bigassertr_0.2.0     dplyr_1.2.1          ggplot2_4.0.4       
+[37] assertthat_0.2.1     vctrs_0.7.3          R6_2.6.1            
+[40] lifecycle_1.0.5      bigparallelr_0.3.2   stringr_1.6.0       
+[43] bit_4.6.0            dbscan_1.3.0         hdf5r_1.3.12        
+[46] pkgconfig_2.0.3      RcppParallel_6.2.1   pillar_1.11.1       
+[49] gtable_0.3.6         data.table_1.18.6.1  glue_1.8.1          
+[52] Rcpp_1.1.2           tibble_3.3.1         tidyselect_1.2.1    
+[55] farver_2.1.2         RNiftyReg_2.8.6      neurothresh_0.1.0   
+[58] neuroim2_0.19.2.9000 compiler_4.5.1       S7_1.0.0            
+
+ M common masks 
+ERROR: Mask and image must have the same voxel-to-world affine. Resample first. 
+
+ N shifted NIfTI mask 
+/var/folders/9h/nkjq6vss7mqdl4ck7q1hd8ph0000gp/T//Rtmpkiwio2/s01_beta.nii 
+                                                                        0 
+       /var/folders/9h/nkjq6vss7mqdl4ck7q1hd8ph0000gp/T//Rtmpkiwio2/m.nii 
+                                                                      100 
+ERROR: Mask and image must have the same voxel-to-world affine. Resample first. 
+
+ O memory plan 
+, , 1
+
+     [,1]
+[1,]  3.5
+
+
+ P identical digest 
+[[1]]
+[[1]]$digest
+[1] "bab6fb8c598c6f96"
+
+[[1]]$slope
+[1] 1
+
+
+[[2]]
+[[2]]$digest
+[1] "189454355b049cc1"
+
+[[2]]$slope
+[1] -1
+
+
+
+ Q saved signs 
+, , 1
+
+          [,1]
+[1,] 0.6666667
+
+, , 1
+
+          [,1]
+[1,] 0.6666667
+
+
+ R changed file order 
+ERROR: Subject or contrast axis changed since planning. Rebuild the plan. 
+
+ S zero weight 
+, , 1
+
+     [,1]
+[1,]    2
+
+
+ T zero variance null 
+, , 1
+
+          [,1]
+[1,] 0.5714286
+
+
+ U preview write 
+before  after 
+     6      6 
+
+ V unused group levels 
+          [,1] [,2]
+character 0.02  0.4
+factor    0.04  0.8
+
+ W OLS deletion 
+[1] "adjusted_p:fdr_bh:(Intercept)"  "significant:fdr_bh:(Intercept)"
+           exam      refit
+[1,] 0.14547645 0.14547645
+[2,] 0.34379186 0.34379186
+[3,] 0.15121934 0.15121934
+[4,] 0.14547645 0.14547645
+[5,] 0.68684747 0.68684747
+[6,] 0.09559826 0.09559826
+ [1] "coverage_n"                       "df_res"                          
+ [3] "model_rank"                       "rank_failure"                    
+ [5] "finite_eligible"                  "max_leverage"                    
+ [7] "effect:(Intercept)"               "se:(Intercept)"                  
+ [9] "stat:(Intercept)"                 "reducer_df_res"                  
+[11] "sigma2"                           "n_obs"                           
+[13] "max_abs_delta_stat:(Intercept)"   "argmax_delta_stat:(Intercept)"   
+[15] "tie_count_delta_stat:(Intercept)" "eligible_delta_stat:(Intercept)" 
+Warning messages:
+1: ols:voxelwise: 10 of 20 samples had non-finite subjects (per-voxel listwise deletion); 0 had fewer than 2 finite observations and were set to NA. 
+2: ols:voxelwise: 10 of 20 samples had non-finite subjects (per-voxel listwise deletion); 0 had fewer than 2 finite observations and were set to NA. 
+
+ X design stability 
+     fit   qr.age 
+      NA 1.371429 
+
+ Y size of read 
+[1] 50000
+
+ Z missing beta and var 
+ERROR: 'x' must be an array of at least two dimensions 
+
+ AA numeric voxel CSV 
+  sample subject contrast beta var
+1      1       s        c    1   1
+2      2       s        c    2   1
+3      3       s        c    3   1
+4      4       s        c    4   1
+, , c
+
+  s
+1 1
+2 2
+3 3
+4 4
+
+
+ AB stale mapping 
+ERROR: map_to(): declared map source space does not match the current sample axis (including its order). Rebuild the map for the current space. 
+
+ AC duplicate voxel positions 
+ERROR: `mask_idx` must not contain duplicate voxel indices 
+
+ AD export collision 
+ERROR: col_data columns collide with exported axis or assay names: beta 
+
+ AE single subject Fisher 
+$p
+, , 1
+
+     [,1]
+[1,] 0.01
+
+
+$p_g
+, , 1
+
+     [,1]
+[1,]   NA
+
+
+$chi2
+, , 1
+
+     [,1]
+[1,]   NA
+
+
+$df
+, , 1
+
+     [,1]
+[1,]   NA
+
+
+
+ AF perm default FDR 
+ERROR: Cannot derive p: missing required assays 
+
+ AG reference checks 
+          FE           DL          tau          OLS        Welch 
+1.110223e-16 1.526557e-16 2.220446e-16 7.771561e-16 2.220446e-16 
+[1] "passed"
+Warning messages:
+1: meta:fe used fewer than 12 finite subjects for 15 of 40 samples; inspect `n_eff` for effective subject counts. 
+2: meta:re used fewer than 12 finite subjects for 15 of 40 samples; inspect `n_eff` for effective subject counts. 
+3: ols:voxelwise: 15 of 40 samples had non-finite subjects (per-voxel listwise deletion); 0 had fewer than 3 finite observations and were set to NA. 
+
+ AH factor reference level 
+before  after 
+     3      3 
+
+ AI saved NIfTI 
+[1] 8 2 1
+[1] 8 2 1
+
+ AJ explicit permutation FDR 
+, , 1
+
+     [,1]
+[1,] 0.03
+
+ERROR: Cannot derive p: missing required assays 
+
+ AK competing REML modes 
+                tau2    effect       se    logLik
+package     1717.305 -20.67958 17.36626 -22.44124
+alternative 1717.305 -20.67958 17.36626 -22.44124

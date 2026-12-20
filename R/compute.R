@@ -4,12 +4,21 @@
 #' @param sink Storage sink ("memory" for in-memory data, "h5" to write a GDS HDF5 store)
 #' @param path Output path when `sink = "h5"`
 #' @param sink_options Optional list of sink-specific options
-#' @param block Optional list specifying block indices to request from the adapter
+#' @param block Optional list of sample, subject and contrast indices on the
+#'   source axes. Subject-level reducer inputs such as `options$X` and
+#'   `options$group` should follow the planned subject order before blocking.
 #' @param assays Optional character vector to return raw arrays instead of GDS object
 #' @param ... Reserved for future use
 #'
 #' @return A realised [`gds`] object
 #' @name compute
+#' @examples
+#' d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+#'                  contrast = "task", stringsAsFactors = FALSE)
+#' d$beta <- 1:6
+#' d$var <- 1
+#' plan <- gds(d, format = "tabular")
+#' assay(compute(plan, block = list(subject = 3:1)), "beta")
 #' @export
 compute <- function(x,
                     sink = c("memory", "h5"),
@@ -39,32 +48,31 @@ compute <- function(x,
   }, add = TRUE)
 
   all_assays <- plan$source$probe$assays
-  columns <- plan$meta$adapter_columns %||% list(effect_cols = NULL, subject_col = NULL, sample_col = NULL, contrast_col = NULL)
+  columns <- .source_columns(plan)
 
-  # If assays explicitly requested, return raw arrays (adapter-level read)
-  if (!is.null(assays)) {
-    return(adapter$read(
-      handle,
-      assays = assays,
-      block = block,
-      effect_cols = columns$effect_cols,
-      subject_col = columns$subject_col,
-      sample_col = columns$sample_col,
-      contrast_col = columns$contrast_col,
-      mask_idx = plan$source$probe$mask_idx,
-      spatial_dim = plan$source$probe$spatial_dim,
-      n_contrasts = plan$source$probe$n_contrasts,
-      temporal_policy = plan$meta$temporal_policy %||% NULL,
-      contrast_matrix = plan$meta$contrast_matrix %||% NULL,
-      contrast_names = plan$meta$contrast_names %||% NULL
-    ))
+  probe <- plan$source$probe
+  .check_source_axes(plan, handle)
+  # Adapters without subject/contrast pushdown must be sliced here. Never
+  # guess whether a full-length permutation was honoured from its length.
+  read_block <- block
+  fallback <- list()
+  for (axis in c("sample", "subject", "contrast")) {
+    if (is.null(block[[axis]])) next
+    idx <- .normalize_block_index(block[[axis]], probe$dims[[axis]], axis)
+    if (!length(idx) || anyDuplicated(idx)) stop("Empty or duplicated ", axis, " block index.")
+    block[[axis]] <- read_block[[axis]] <- idx
+    if (axis != "sample" && !isTRUE(adapter$capabilities[[paste0(axis, "_blocks")]])) {
+      fallback[[axis]] <- idx
+      read_block[[axis]] <- NULL
+    }
   }
 
-  read_assays <- .initial_assays_for_plan(plan, all_assays)
+  # If assays explicitly requested, return raw arrays (adapter-level read)
+  read_assays <- assays %||% .initial_assays_for_plan(plan, all_assays)
   arrays <- adapter$read(
     handle,
     assays = read_assays,
-    block = block,
+    block = read_block,
     effect_cols = columns$effect_cols,
     subject_col = columns$subject_col,
     sample_col = columns$sample_col,
@@ -77,23 +85,52 @@ compute <- function(x,
     contrast_names = plan$meta$contrast_names %||% NULL
   )
 
+  if (length(fallback)) {
+    j <- fallback$subject %||% seq_len(dim(arrays[[1L]])[2L])
+    k <- fallback$contrast %||% seq_len(dim(arrays[[1L]])[3L])
+    arrays <- lapply(arrays, function(a) a[, j, k, drop = FALSE])
+  }
+  if (!is.null(assays)) return(arrays)
+  # A beta-only fmristore (e.g. a parcel time series) has no sampling
+  # uncertainty. Match the latent adapter's missing SE representation.
+  if (plan$source$adapter == "fmristore" && "beta" %in% names(arrays) &&
+      !any(c("se", "var") %in% all_assays) && is.null(arrays[["se"]])) {
+    arrays$se <- array(NA_real_, dim(arrays$beta))
+  }
+  subjects_in <- probe$subjects
+  contrasts_in <- probe$contrasts
+  cd <- contrast_data(plan)
+  if (!is.null(block$subject)) subjects_in <- subjects_in[block$subject]
+  if (!is.null(block$contrast)) {
+    contrasts_in <- contrasts_in[block$contrast]
+    if (!is.null(cd)) cd <- cd[block$contrast, , drop = FALSE]
+  }
+  if (length(arrays) && any(dim(arrays[[1L]])[2:3] != c(length(subjects_in), length(contrasts_in)))) {
+    stop("Adapter returned subject or contrast dimensions inconsistent with the planned axes.")
+  }
+
   # A sample block restricts the realised sample axis: subset the space and
   # row_data to the samples actually read so they stay aligned with the arrays.
   init <- .block_initial_axes(plan, arrays, block)
 
+  execution_plan <- plan
+  if (!is.null(block$subject)) {
+    execution_plan <- .bind_block_options(plan, subjects_in)
+  }
   node_result <- .apply_plan_nodes(
     arrays,
-    plan,
+    execution_plan,
     init$space,
-    plan$source$probe$subjects,
+    subjects_in,
+    contrasts = contrasts_in,
     col_data = col_data(plan),
     row_data = init$row_data,
-    contrast_data = contrast_data(plan)
+    contrast_data = cd
   )
   arrays <- node_result$arrays
 
-  subjects <- node_result$subjects %||% plan$source$probe$subjects
-  contrasts <- node_result$contrasts %||% plan$source$probe$contrasts
+  subjects <- node_result$subjects %||% subjects_in
+  contrasts <- node_result$contrasts %||% contrasts_in
   space <- node_result$space
   subset_info <- node_result$subset
   row_data_final <- if ("row_data" %in% names(node_result)) {
@@ -122,7 +159,7 @@ compute <- function(x,
   # the original sample and contrast axes; once this plan narrows those axes
   # they no longer line up with the assays, so drop them (the cov:* assays are
   # subset along with everything else).
-  narrows <- !is.null(block$sample) ||
+  narrows <- !is.null(block$sample) || !is.null(block$contrast) ||
     any(vapply(plan$nodes, function(n) identical(n$op, "subset_axis"), logical(1)))
   if (narrows && length(metadata$attachments)) {
     keep <- !vapply(metadata$attachments,
@@ -189,7 +226,10 @@ compute <- function(x,
     )
     gds$metadata <- add_provenance_node(gds$metadata, node$op, params)
   }
-  gds$metadata$provenance$digest <- digest_plan(plan)
+  plan_digest <- digest_plan(plan)
+  gds$metadata$provenance$digest <- if (length(block)) {
+    digest::digest(list(plan = plan_digest, block = block), algo = "xxhash64")
+  } else plan_digest
 
   # Re-run plan nodes that depend on col_data (e.g., build X from formula) if needed
   # Build X during reduce execution using gds$col_data if available.
@@ -248,10 +288,24 @@ digest_plan <- function(plan) {
       algo = "xxhash64"
     ))
   }
-  canonical <- list(
+  digest::digest(list(
     source_hash = plan$source$hash,
+    probe = plan$source$probe,
+    meta = plan$meta,
     nodes = lapply(plan$nodes, canonicalize_node)
-  )
+  ), algo = "xxhash64")
+}
+
+# Unversioned JSON files were written with either of these two layouts.
+.legacy_digest_plan <- function(plan, include_tables = FALSE) {
+  canonical <- list(source_hash = plan$source$hash)
+  if (include_tables) canonical <- c(canonical, list(
+    col_data = plan$meta$col_data,
+    contrast_data = plan$meta$contrast_data,
+    row_data = plan$meta$row_data,
+    adapter_columns = plan$meta$adapter_columns
+  ))
+  canonical$nodes <- lapply(plan$nodes, canonicalize_node)
   digest::digest(canonical, algo = "xxhash64")
 }
 
@@ -293,11 +347,12 @@ canonicalize_node <- function(node) {
   all_assays
 }
 
-.apply_plan_nodes <- function(arrays, plan, space, subjects, col_data = NULL, row_data = NULL, contrast_data = NULL) {
+.apply_plan_nodes <- function(arrays, plan, space, subjects, col_data = NULL, row_data = NULL, contrast_data = NULL,
+                              contrasts = plan$source$probe$contrasts) {
   subset_info <- list(samples = NULL, subjects = NULL, contrasts = NULL)
   current_space <- space
   current_subjects <- subjects
-  current_contrasts <- plan$source$probe$contrasts
+  current_contrasts <- contrasts
   current_row_data <- row_data
   current_contrast_data <- contrast_data
   writes <- list()
@@ -362,7 +417,7 @@ canonicalize_node <- function(node) {
         current_row_data <- current_row_data[subset_info$samples, , drop = FALSE]
       }
     } else if (op == "map") {
-      res <- apply_map_to(node, arrays)
+      res <- apply_map_to(node, arrays, current_space)
       arrays <- res$arrays
       current_space <- res$space
       current_row_data <- NULL
@@ -514,4 +569,101 @@ canonicalize_node <- function(node) {
   list(space = space, row_data = rd)
 }
 
-## optimize_plan is implemented in R/plan-optimizer.R
+# Positional model inputs were supplied for the subject order at the reducer
+# when the plan was built. A later compute(block=) changes that order before
+# earlier subset nodes run. Bind by ID, or fail if the new selection is outside
+# the original design. Formula designs already align from keyed col_data.
+.bind_block_options <- function(plan, subjects) {
+  original <- plan$source$probe$subjects
+  for (i in seq_along(plan$nodes)) {
+    node <- plan$nodes[[i]]
+    if (node$op == "subset_axis" && !is.null(node$subject)) {
+      original <- original[.coerce_named_index(node$subject, original, "subject")]
+      subjects <- subjects[.coerce_named_index(node$subject, subjects, "subject")]
+    }
+    if (node$op != "reduce") next
+    method <- .normalize_reducer_name(node$method)
+    axes <- get_reducer(method)$subject_options
+    idx <- match(subjects, original)
+    if (identical(idx, seq_along(original))) break
+    for (key in names(node$options)) {
+      value <- node$options[[key]]
+      if (is.null(value) || (key == "X" && !is.null(node$formula))) next
+      if (!key %in% names(axes)) {
+        # Never guess whether lengths denote subjects, contrasts or features.
+        size <- dim(value) %||% length(value)
+        if (length(original) > 1L && length(original) %in% size) {
+          stop("Ambiguous options$", key, " under subject blocking. Declare subject_options ",
+               "in register_reducer() for ", method, ".", call. = FALSE)
+        }
+        next
+      }
+      axis <- axes[[key]]
+      if (axis == 0L) next
+      size <- dim(value) %||% length(value)
+      if (axis > length(size) || size[axis] != length(original) || anyNA(idx)) {
+        stop("Cannot align options$", key, " to the subject block. Supply it in planned subject order.", call. = FALSE)
+      }
+      node$options[[key]] <- if (is.null(dim(value))) value[idx] else {
+        subs <- lapply(size, seq_len)
+        subs[[axis]] <- idx
+        do.call(`[`, c(list(value), subs, list(drop = FALSE)))
+      }
+    }
+    plan$nodes[[i]] <- node
+    break
+  }
+  plan
+}
+
+.source_columns <- function(plan) {
+  cols <- plan$meta$adapter_columns %||% plan$source$probe$columns %||% list()
+  if (plan$source$adapter == "tabular") {
+    cols$subject_col <- cols$subject_col %||% "subject"
+    cols$sample_col <- cols$sample_col %||% "sample"
+    cols$contrast_col <- cols$contrast_col %||% "contrast"
+  }
+  cols
+}
+
+# A plan can outlive the file it probed. Do not bind new values to stale IDs.
+.check_source_axes <- function(plan, handle) {
+  probe <- plan$source$probe
+  adapter <- plan$source$adapter
+  if (adapter == "tabular") {
+    cols <- .source_columns(plan)
+    if (!identical(.tabular_synthetic_variance(handle$data), isTRUE(probe$metadata$synthetic_var))) {
+      stop("Tabular synthetic variance provenance changed since planning. Rebuild the plan.", call. = FALSE)
+    }
+    ids <- function(col) as.character(unique(handle$data[[col]]))
+    subjects <- ids(cols$subject_col)
+    contrasts <- ids(cols$contrast_col)
+    if (!is.null(cols$sample_ids) && !identical(ids(cols$sample_col), cols$sample_ids)) {
+      stop("Tabular sample axis changed since planning. Rebuild the plan.", call. = FALSE)
+    }
+  } else if (adapter == "h5") {
+    if (isTRUE(.h5_synthetic_variance(handle$file)) && !isTRUE(probe$metadata$synthetic_var)) {
+      stop("HDF5 contains synthetic variances missing from the plan. Rebuild the plan.", call. = FALSE)
+    }
+    subjects <- as.character(.h5_read_dataset(handle$file, "/gds/axes/subjects"))
+    contrasts <- as.character(.h5_read_dataset(handle$file, "/gds/axes/contrasts"))
+  } else if (adapter == "nftab") {
+    cols <- .source_columns(plan)
+    design <- neurotabs::nf_design(handle$nftab)
+    subjects <- as.character(unique(design[[cols$subject_col]]))
+    contrasts <- .nftab_contrast_labels(design, cols$contrast_col, cols$subject_col)
+  } else if (adapter == "fmristore") {
+    current <- .fmri_probe(handle, temporal_policy = plan$meta$temporal_policy,
+                           contrast_matrix = plan$meta$contrast_matrix,
+                           contrast_names = plan$meta$contrast_names)
+    subjects <- current$subjects
+    contrasts <- current$contrasts
+    if (isTRUE(current$metadata$synthetic_var) && !isTRUE(probe$metadata$synthetic_var)) {
+      stop("Synthetic variance provenance changed. Rebuild the plan.", call. = FALSE)
+    }
+  } else return(invisible(NULL))
+  if (!identical(subjects, probe$subjects) || !identical(contrasts, probe$contrasts)) {
+    stop("Subject or contrast axis changed since planning. Rebuild the plan.", call. = FALSE)
+  }
+  invisible(NULL)
+}

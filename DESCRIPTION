@@ -1,11 +1,11 @@
 Package: fmrigds
 Type: Package
 Title: Lazy, Format-Agnostic Group Analysis for fMRI
-Version: 0.1.0.9002
+Version: 0.1.0
 Depends:
     R (>= 4.1.0)
 Authors@R: c(
-    person("Brad", "Buchsbaum", email = "brad.buchsbaum@gmail.com", role = c("aut", "cre"))
+    person("Brad", "Buchsbaum", email = "brad.buchsbaum@gmail.com", role = c("aut", "cre", "cph"))
     )
 Description: Group-level analysis of first-level functional magnetic
     resonance imaging (fMRI) statistics organised as sample by subject by
@@ -40,8 +40,10 @@ URL: https://github.com/bbuchsbaum/fmrigds
 BugReports: https://github.com/bbuchsbaum/fmrigds/issues
 Suggests:
     testthat (>= 3.0.0),
-    fmridataset,
-    multidesign,
+    withr,
+    fmristore,
+    fmridataset (>= 0.11.0.9000),
+    multidesign (>= 0.1.0.9000),
     arrow,
     RNifti,
     lme4,
@@ -59,12 +61,6 @@ Suggests:
     ps,
     ragg,
     systemfonts
-Remotes:
-    github::bbuchsbaum/fmridataset,
-    github::bbuchsbaum/multidesign,
-    github::bbuchsbaum/neuroim2,
-    github::bbuchsbaum/neurotabs,
-    github::bbuchsbaum/neurothresh
 Additional_repositories: https://bbuchsbaum.r-universe.dev
 VignetteBuilder: knitr
 Config/testthat/edition: 3

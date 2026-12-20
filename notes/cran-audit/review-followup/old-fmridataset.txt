@@ -1,0 +1,29 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+[1] ‘0.1.0’
+[1] ‘0.8.9’
+Error in get(genname, envir = envir) : object 'as_fmri_frame' not found
+[1] "Frame-native group analysis requires the suggested packages 'fmridataset' and 'multidesign', which are missing or outdated. Install from GitHub, e.g. remotes::install_github(c(\"bbuchsbaum/fmridataset\", \"bbuchsbaum/multidesign\"))."
+frame-fit: S
+frame-gds-projection: S
+review-exam: SS..........................................S...............
+
+══ Skipped ═════════════════════════════════════════════════════════════════════
+1. (code run outside of `test_that()`) ('test-frame-fit.R:1:1') - Reason: Installed fmridataset is version 0.8.9; but 0.11.0.9000 is required
+
+2. (code run outside of `test_that()`) ('test-frame-gds-projection.R:1:1') - Reason: Installed fmridataset is version 0.8.9; but 0.11.0.9000 is required
+
+3. as_fmri_frame regenerates stale projection IDs after reduce() ('test-review-exam.R:52:3') - Reason: Installed fmridataset is version 0.8.9; but 0.11.0.9000 is required
+
+4. as_fmri_frame does not misattach stored IDs after a subject reorder ('test-review-exam.R:76:3') - Reason: Installed fmridataset is version 0.8.9; but 0.11.0.9000 is required
+
+5. as_fmri_frame keeps dense voxel GDS support on the full grid ('test-review-exam.R:301:3') - Reason: Installed fmridataset is version 0.8.9; but 0.11.0.9000 is required
+
+══ DONE ════════════════════════════════════════════════════════════════════════
+Warning message:
+package ‘testthat’ was built under R version 4.5.2 

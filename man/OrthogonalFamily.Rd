@@ -29,3 +29,7 @@ A MapFamily object with orthogonal traits
 \description{
 Orthogonal map family helper
 }
+\examples{
+s <- space_sample_labels(c("left", "right"))
+OrthogonalFamily("rotation", s, s, list(a = matrix(c(0, 1, -1, 0), 2)))
+}

@@ -17,3 +17,8 @@ TRUE if valid; otherwise errors with a descriptive message
 \description{
 Validate a GDS or plan
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+validate(g)
+}

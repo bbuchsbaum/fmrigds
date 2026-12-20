@@ -111,6 +111,8 @@ register_h5_adapter <- function() {
     },
     stop("Unsupported space type in HDF5: ", type, call. = FALSE)
   )
+  metadata <- list(schema_version = schema_num, source_file = handle$path)
+  metadata$synthetic_var <- .h5_synthetic_variance(h5)
   maps <- .h5_read_alignments(h5)
   col_data <- .h5_read_subjects_table(h5, subjects)
   sample_ids <- if (inherits(space, "space_sample_labels") || inherits(space, "space_parcels")) {
@@ -129,7 +131,7 @@ register_h5_adapter <- function() {
     contrasts = as.character(contrasts),
     space = space,
     maps = maps,
-    metadata = list(schema_version = schema_num, source_file = handle$path),
+    metadata = metadata,
     columns = list(),
     col_data = col_data,
     row_data = row_data,
@@ -178,4 +180,21 @@ register_h5_adapter <- function() {
 .h5_close <- function(handle) {
   handle$file$close()
   invisible(NULL)
+}
+
+.h5_synthetic_variance <- function(h5) {
+  # Small dedicated dataset for new stores. Old stores carry the flag only
+  # in the potentially large metadata document.
+  if (.h5_safe_exists(h5, "/gds/metadata/synthetic_var")) {
+    flag <- as.integer(.h5_read_dataset(h5, "/gds/metadata/synthetic_var"))
+    if (length(flag) != 1L || !flag %in% 0:1) stop("Invalid synthetic_var in HDF5 metadata.")
+    return(as.logical(flag))
+  }
+  if (!.h5_safe_exists(h5, "/gds/metadata/json")) return(NULL)
+  stored <- jsonlite::parse_json(as.character(.h5_read_dataset(h5, "/gds/metadata/json")))
+  flag <- stored[["synthetic_var"]]
+  if (!is.null(flag) && !isTRUE(flag) && !identical(flag, FALSE)) {
+    stop("Invalid synthetic_var in HDF5 metadata.")
+  }
+  flag
 }

@@ -27,7 +27,15 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgdown, local::.
+          # Keep development sources out of the CRAN DESCRIPTION.
+          extra-packages: |
+            any::pkgdown
+            local::.
+            github::bbuchsbaum/fmridataset
+            github::bbuchsbaum/fmristore
+            github::bbuchsbaum/multidesign
+            github::bbuchsbaum/neurotabs
+            github::bbuchsbaum/neurothresh
           needs: website
 
       - name: Build site

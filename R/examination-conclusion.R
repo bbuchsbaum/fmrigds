@@ -39,7 +39,9 @@
   if (identical(model_context$method, "ols:voxelwise")) {
     arrays$t <- statistic
     df <- examination$group_maps$assays$df_res
-    if (!is.null(deleted_subject)) df <- df - 1
+    if (!is.null(deleted_subject)) {
+      df <- df - examination$subject_maps$assays$contributed[, subject_index, , drop = FALSE]
+    }
     arrays$df <- df
     arrays$p <- .p_from_t(statistic, df, alternative)
   } else {

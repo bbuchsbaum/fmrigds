@@ -135,6 +135,11 @@ op_write <- function(path, format, options = list()) {
 #'
 #' @return A plan object
 #' @name as_plan
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- as_plan(g)
+#' subjects(p)
 #' @export
 as_plan <- function(x) UseMethod("as_plan")
 
@@ -248,6 +253,11 @@ add_op <- function(plan, node) {
 #' @param ... Unused
 #' @return A `gds_plan`
 #' @name subset.gds_plan
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' part <- subset(as_plan(g), sample = "right", subject = "b")
+#' assay(compute(part))
 #' @export
 subset.gds_plan <- function(x, sample = NULL, subject = NULL, contrast = NULL, ...) {
   add_op(x, op_subset_axis(sample, subject, contrast))

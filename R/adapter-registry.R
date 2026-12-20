@@ -130,6 +130,8 @@ register_adapter <- function(name,
 #' @param name Adapter name
 #'
 #' @return Adapter list
+#' @examples
+#' get_adapter("tabular")$capabilities
 #' @export
 get_adapter <- function(name) {
   adapter <- .adapter_registry[[name]]
@@ -143,6 +145,8 @@ get_adapter <- function(name) {
 #' @param prefer Optional adapter name to prefer when available
 #'
 #' @return Adapter name
+#' @examples
+#' detect_adapter(data.frame(sample = "roi", subject = "a", contrast = "task", beta = 1, var = 1))
 #' @export
 detect_adapter <- function(source, prefer = NULL) {
   names <- ls(.adapter_registry)

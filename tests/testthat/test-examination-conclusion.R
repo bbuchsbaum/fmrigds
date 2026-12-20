@@ -171,3 +171,20 @@ test_that("stochastic selected recomputation requires an explicit seed", {
   expect_true(all(seeded$conclusion$results$status == "available"))
   expect_true(all(seeded$conclusion$results$seed == 42L))
 })
+
+test_that("OLS deletion adjusts df only where the deleted subject contributed", {
+  set.seed(42)
+  b <- array(rnorm(120, .7), c(20, 6, 1))
+  b[1:10, 1, 1] <- NA
+  x <- new_gds(list(beta = b, var = array(1, dim(b))), space_sample_labels(letters[1:20]),
+               paste0("s", 1:6), "c")
+  model <- function(x) posthoc(reduce(x, method = "ols:voxelwise", formula = ~ 1), "fdr:bh")
+  exam <- suppressWarnings(examine_group(model(x), retain = "s1"))
+  maps <- exam$conclusion$deleted_maps
+  for (j in seq_along(subjects(maps))) {
+    keep <- setdiff(subjects(x), subjects(maps)[j])
+    brute <- suppressWarnings(compute(model(subset(x, subject = keep))))
+    expect_equal(c(assay(maps, "adjusted_p:fdr_bh:(Intercept)")[, j, ]),
+                 c(assay(brute, "q_coef:(Intercept)")), tolerance = 1e-8)
+  }
+})

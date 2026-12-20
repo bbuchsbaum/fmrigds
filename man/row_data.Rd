@@ -15,3 +15,9 @@ Data frame with sample-level metadata
 \description{
 Extract row (sample) metadata from a GDS object
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+p <- with_row_data(g, data.frame(region = c("L", "R"), row.names = c("left", "right")))
+row_data(p)
+}

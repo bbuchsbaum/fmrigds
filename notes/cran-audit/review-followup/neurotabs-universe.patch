@@ -1,0 +1,418 @@
+diff --git a/DESCRIPTION b/DESCRIPTION
+index 5f1bfd9..60158fc 100644
+--- a/DESCRIPTION
++++ b/DESCRIPTION
+@@ -33,6 +33,7 @@ Suggests:
+     jsonvalidate,
+     arrow,
+     fmristore,
++    hdf5r,
+     knitr,
+     rmarkdown,
+     ggplot2,
+diff --git a/R/backend-fmristore.R b/R/backend-fmristore.R
+index a3c469b..a247f63 100644
+--- a/R/backend-fmristore.R
++++ b/R/backend-fmristore.R
+@@ -10,43 +10,108 @@
+ #   scan_name  (required for multi-scan files, ignored for single-scan)
+ 
+ .fmristore_parcel_resolve <- function(locator, selector, logical_schema) {
+-  if (!requireNamespace("fmristore", quietly = TRUE)) {
+-    stop("'fmristore' package is required for the 'fmristore-parcel' backend",
++  row <- selector$row_index
++  if (length(row) != 1L || !is.numeric(row) || !is.finite(row) ||
++      row < 1 || row != floor(row)) {
++    stop("fmristore-parcel selector must include a positive integer 'row_index'",
+          call. = FALSE)
+   }
++  .read_parcel_h5(locator, selector$scan_name, row)
++}
+ 
+-  row_index <- selector$row_index
+-  if (is.null(row_index)) {
+-    stop("fmristore-parcel selector must include 'row_index'", call. = FALSE)
++# Read one row directly from stored summaries. The old reader's "["
++# method selects voxels, and fmristore 0.2 removed the reader entirely.
++.read_parcel_h5 <- function(path, scan_name, row = NULL) {
++  if (!requireNamespace("hdf5r", quietly = TRUE)) {
++    stop("Install 'hdf5r' to read fmristore parcel summaries", call. = FALSE)
+   }
++  result <- .read_parcel_summary(path, scan_name, row)
++  if (!is.null(result)) return(result)
+ 
+-  obj <- fmristore::read_dataset(locator)
++  # Files with only voxel-level data still need the original reader.
++  if (!requireNamespace("fmristore", quietly = TRUE) ||
++      !"read_dataset" %in% getNamespaceExports("fmristore")) {
++    stop("No stored parcel summary. Full scans require the legacy fmristore reader.",
++         call. = FALSE)
++  }
++  obj <- getExportedValue("fmristore", "read_dataset")(path)
+   on.exit(tryCatch(close(obj), error = function(e) NULL), add = TRUE)
+-
+   if (inherits(obj, "H5ParcellatedMultiScan")) {
+-    scan_name <- selector$scan_name
+-    if (is.null(scan_name)) {
+-      stop(
+-        "fmristore-parcel selector must include 'scan_name' for multi-scan files",
+-        call. = FALSE
+-      )
+-    }
++    scan_name <- .parcel_scan_name(names(obj@runs), scan_name, row)
+     scan <- obj@runs[[scan_name]]
+-    if (is.null(scan)) {
+-      stop("scan '", scan_name, "' not found in '", locator, "'", call. = FALSE)
+-    }
+   } else if (inherits(obj, "H5ParcellatedArray")) {
+     scan <- obj
++    scan_name <- NULL
+   } else {
+-    stop(
+-      "'fmristore-parcel' backend requires H5ParcellatedScanSummary, ",
+-      "H5ParcellatedScan, or H5ParcellatedMultiScan; got: ",
+-      paste(class(obj), collapse = ", "),
+-      call. = FALSE
+-    )
++    stop("Expected a parcellated fmristore scan", call. = FALSE)
++  }
++  if (!is.null(row)) {
++    values <- as.numeric(scan[row, ])
++    if (length(values) != length(scan@cluster_ids)) {
++      stop("Legacy scan did not return one value per parcel", call. = FALSE)
++    }
++    return(values)
+   }
++  list(n_time = scan@n_time, n_parcels = length(scan@cluster_ids),
++       scan_name = scan_name, mask = scan@mask, clusters = scan@clusters)
++}
+ 
+-  as.numeric(scan[row_index, ])
++.parcel_scan_name <- function(available, scan_name, row) {
++  if (!length(available)) stop("No scans in parcel file", call. = FALSE)
++  if (is.null(scan_name) && !is.null(row)) {
++    stop("fmristore-parcel selector must include 'scan_name' for multi-scan files",
++         call. = FALSE)
++  }
++  scan_name <- scan_name %||% available[[1L]]
++  if (!is.character(scan_name) || length(scan_name) != 1L ||
++      !scan_name %in% available) {
++    stop("Unknown scan_name in parcel file", call. = FALSE)
++  }
++  scan_name
+ }
+ 
+-# Registration is called from .onLoad in backend-nifti.R
++.read_parcel_summary <- function(path, scan_name, row) {
++  h <- hdf5r::H5File$new(path, mode = "r")
++  on.exit(h$close_all(), add = TRUE)
++  kind <- if (h$attr_exists("fmristore_class")) hdf5r::h5attr(h, "fmristore_class")
++  multi <- identical(kind, "H5ParcellatedMultiScan")
++  if (!multi && !identical(kind, "H5ParcellatedScanSummary") &&
++      !identical(kind, "H5ParcellatedScan")) {
++    stop("Expected a parcellated fmristore file", call. = FALSE)
++  }
++  scans <- names(h[["scans"]])
++  if (!multi && length(scans) != 1L) stop("Expected a single scan", call. = FALSE)
++  name <- if (multi) .parcel_scan_name(scans, scan_name, row) else scans[[1L]]
++  key <- paste0("scans/", name, "/clusters_summary/summary_data")
++  if (!h$exists(paste0("scans/", name, "/clusters_summary"))) return(NULL)
++  if (!h$exists(key)) stop("Missing summary_data for scan ", name, call. = FALSE)
++  data <- h[[key]]
++  dims <- data$dims
++  if (length(dims) != 2L) stop("Expected a time by parcel matrix", call. = FALSE)
++  if (!is.null(row)) {
++    if (row > dims[1L]) stop("row_index exceeds scan length", call. = FALSE)
++    return(as.numeric(data[row, ]))
++  }
++
++  # cluster_map is packed in mask order. Its sorted IDs define the
++  # column order unless the writer recorded an explicit ordering.
++  mask <- h[["mask"]]$read()
++  ids <- as.vector(h[["cluster_map"]]$read())
++  if (length(dim(mask)) != 3L || anyNA(mask) || sum(mask > 0) != length(ids) ||
++      anyNA(ids) || any(ids <= 0) || any(ids != floor(ids))) {
++    stop("Invalid parcel mask or cluster_map", call. = FALSE)
++  }
++  order_ids <- sort(unique(ids))
++  if (h$exists("clusters") && h$exists("clusters/cluster_ids")) {
++    declared <- as.vector(h[["clusters/cluster_ids"]]$read())
++    if (anyDuplicated(declared) || !setequal(declared, order_ids))
++      stop("Parcel IDs disagree with cluster_map", call. = FALSE)
++    order_ids <- declared
++  }
++  if (length(order_ids) != dims[2L])
++    stop("Parcel count disagrees with summary columns", call. = FALSE)
++  clusters <- array(0L, dim(mask))
++  clusters[mask > 0] <- ids
++  list(n_time = dims[1L], n_parcels = dims[2L], scan_name = if (multi) name,
++       mask = mask, clusters = clusters, ids = order_ids)
++}
+diff --git a/R/ingest.R b/R/ingest.R
+index 186ff6c..75c4b50 100644
+--- a/R/ingest.R
++++ b/R/ingest.R
+@@ -20,17 +20,10 @@
+   })
+ }
+ 
+-# Compute per-parcel metadata (n_voxels, grid centroids) from an fmristore
+-# H5ParcellatedArray or H5ParcellatedMultiScan object.
++# Compute grid centroids from the mask and voxel-wise cluster assignments.
+ .compute_parcel_meta <- function(obj) {
+-  if (inherits(obj, "H5ParcellatedMultiScan")) {
+-    clvol <- obj@clusters
+-    msk   <- obj@mask
+-  } else {
+-    clvol <- obj@clusters
+-    msk   <- obj@mask
+-  }
+-
++  clvol <- obj$clusters
++  msk <- obj$mask
+   d        <- dim(msk)
+   msk_arr  <- array(as.vector(msk), dim = d)
+   mask_lin <- which(as.vector(msk_arr) > 0)
+@@ -44,7 +37,7 @@
+   cl_arr     <- array(as.vector(clvol), dim = d)
+   cl_ids_all <- as.integer(cl_arr[mask_lin])
+ 
+-  uid <- sort(unique(cl_ids_all[cl_ids_all > 0L]))
++  uid <- obj$ids %||% sort(unique(cl_ids_all[cl_ids_all > 0L]))
+ 
+   centroids <- lapply(uid, function(k) {
+     idx <- cl_ids_all == k
+@@ -87,6 +80,9 @@
+ #' (timepoint / volume), with a ref encoding that reads a single row of the
+ #' `T × K` summary matrix via the `"fmristore-parcel"` backend.
+ #'
++#' Stored scan summaries can be read with `hdf5r`. Voxel-level scans
++#' require a legacy version of `fmristore` that exports `read_dataset()`.
++#'
+ #' @param path Path to the HDF5 file.
+ #' @param design A data.frame with one row per observation (T rows).  Any
+ #'   columns whose names match `"subject"`, `"session"`, `"run"`, or
+@@ -112,36 +108,18 @@ nf_ingest_parcel_h5 <- function(path,
+                                  dataset_id = NULL,
+                                  space      = "unknown",
+                                  output_dir = NULL) {
+-  if (!requireNamespace("fmristore", quietly = TRUE)) {
+-    stop("'fmristore' package is required for nf_ingest_parcel_h5()", call. = FALSE)
+-  }
+   stopifnot(is.data.frame(design))
+   path <- normalizePath(path, mustWork = TRUE)
+-
+-  obj <- fmristore::read_dataset(path)
+-  on.exit(tryCatch(close(obj), error = function(e) NULL), add = TRUE)
+-
+-  is_multi <- inherits(obj, "H5ParcellatedMultiScan")
+-  if (is_multi) {
+-    scan_name <- scan_name %||% names(obj@runs)[1L]
+-    scan      <- obj@runs[[scan_name]]
+-    if (is.null(scan)) {
+-      stop("scan '", scan_name, "' not found in '", path, "'", call. = FALSE)
+-    }
+-  } else {
+-    scan      <- obj
+-    scan_name <- NULL   # single-scan: no scan_name in selector
+-  }
+-
+-  K <- length(scan@cluster_ids)
+-  T <- scan@n_time
++  scan <- .read_parcel_h5(path, scan_name)
++  scan_name <- scan$scan_name
++  K <- scan$n_parcels
++  T <- scan$n_time
+ 
+   if (nrow(design) != T) {
+     stop("nrow(design) [", nrow(design), "] must equal number of observations [",
+          T, "] in the scan", call. = FALSE)
+   }
+ 
+-  # Parcel metadata — scan always has @clusters and @mask slots
+   parcel_meta <- .compute_parcel_meta(scan)
+ 
+   # Optionally write parcel_map TSV
+diff --git a/exec/neurotabs b/exec/neurotabs
+index 5bca8de..c7e66f5 100755
+--- a/exec/neurotabs
++++ b/exec/neurotabs
+@@ -7,7 +7,7 @@ load_cli <- function() {
+   if (length(script_arg)) {
+     script_path <- normalizePath(sub("^--file=", "", script_arg[[1L]]), mustWork = FALSE)
+     pkg_root <- normalizePath(file.path(dirname(script_path), ".."), mustWork = FALSE)
+-    if (file.exists(file.path(pkg_root, "DESCRIPTION")) &&
++    if (file.exists(file.path(pkg_root, "R", "neurotabs-package.R")) &&
+         requireNamespace("pkgload", quietly = TRUE)) {
+       pkgload::load_all(pkg_root, export_all = FALSE, helpers = FALSE, quiet = TRUE)
+       return(get("nf_cli", envir = asNamespace("neurotabs")))
+diff --git a/man/nf_ingest_parcel_h5.Rd b/man/nf_ingest_parcel_h5.Rd
+index 0361630..53d98ef 100644
+--- a/man/nf_ingest_parcel_h5.Rd
++++ b/man/nf_ingest_parcel_h5.Rd
+@@ -46,3 +46,7 @@ or \code{H5ParcellatedMultiScan} file.  One nftab row is created per observation
+ (timepoint / volume), with a ref encoding that reads a single row of the
+ \verb{T × K} summary matrix via the \code{"fmristore-parcel"} backend.
+ }
++\details{
++Stored scan summaries can be read with \code{hdf5r}. Voxel-level scans
++require a legacy version of \code{fmristore} that exports \code{read_dataset()}.
++}
+diff --git a/tests/testthat/test-cli.R b/tests/testthat/test-cli.R
+index 9410d17..eb70c88 100644
+--- a/tests/testthat/test-cli.R
++++ b/tests/testthat/test-cli.R
+@@ -85,20 +85,20 @@ test_that("nf_cli copy writes a normalized dataset", {
+   expect_equal(nf_nobs(ds), 8L)
+ })
+ 
+-test_that("exec/neurotabs wrapper runs from a source checkout", {
+-  script <- testthat::test_path("..", "..", "exec", "neurotabs")
+-  valid <- system.file("examples/roi-only/nftab.yaml", package = "neurotabs")
+-  skip_if(valid == "", "example not installed")
+-
++test_that("exec/neurotabs wrapper returns the example summary as JSON", {
++  script <- system.file("exec", "neurotabs", package = "neurotabs", mustWork = TRUE)
++  valid <- system.file("examples/roi-only/nftab.yaml", package = "neurotabs", mustWork = TRUE)
++  errors <- tempfile()
++  on.exit(unlink(errors), add = TRUE)
+   res <- system2(
+     command = file.path(R.home("bin"), "Rscript"),
+-    args = c(script, "info", valid, "--json"),
++    args = c(shQuote(script), "info", shQuote(valid), "--json"),
+     stdout = TRUE,
+-    stderr = TRUE
++    stderr = errors
+   )
+-
+-  json_start <- grep("^\\s*\\{", res)[1L]
+-  json_end <- tail(grep("^\\s*\\}", res), 1L)
+-  payload <- jsonlite::fromJSON(paste(res[json_start:json_end], collapse = "\n"))
++  if (!is.null(attr(res, "status"))) {
++    stop("neurotabs CLI failed: ", paste(readLines(errors), collapse = "\n"))
++  }
++  payload <- jsonlite::fromJSON(paste(res, collapse = "\n"))
+   expect_equal(payload$dataset_id, "roi-only")
+ })
+diff --git a/tests/testthat/test-parcel.R b/tests/testthat/test-parcel.R
+index c4b3c91..9dc2e2a 100644
+--- a/tests/testthat/test-parcel.R
++++ b/tests/testthat/test-parcel.R
+@@ -244,7 +244,7 @@ test_that("nf_write/nf_read round-trips parcel CSV nftab", {
+ 
+ # -- fmristore backend tests --------------------------------------------------
+ 
+-# Helper: create a single-run H5 file via write_parcellated_experiment_h5.
++# Write a small single- or multi-run fmristore summary file.
+ # Returns list(h5_path, scan_data, K, T_obs, tmpdir, mask, clus).
+ .make_fmristore_h5 <- function(K = 3L, T_obs = 4L, dims = c(3L, 3L, 3L),
+                                 scan_names = "scan_001", seed = 42) {
+@@ -264,10 +264,26 @@ test_that("nf_write/nf_read round-trips parcel CSV nftab", {
+   dir.create(tmpdir)
+   h5_path <- file.path(tmpdir, "experiment.h5")
+ 
+-  fmristore::write_parcellated_experiment_h5(
+-    filepath = h5_path, mask = mask, clusters = clus,
+-    runs_data = runs_data, verbose = FALSE
+-  )
++  if (requireNamespace("fmristore", quietly = TRUE) &&
++      "write_parcellated_experiment_h5" %in% getNamespaceExports("fmristore")) {
++    getExportedValue("fmristore", "write_parcellated_experiment_h5")(
++      filepath = h5_path, mask = mask, clusters = clus,
++      runs_data = runs_data, verbose = FALSE
++    )
++  } else {
++    h <- hdf5r::H5File$new(h5_path, "w")
++    on.exit(h$close_all(), add = TRUE)
++    hdf5r::h5attr(h, "fmristore_class") <- "H5ParcellatedMultiScan"
++    h[["mask"]] <- array(1L, dims)
++    h[["cluster_map"]] <- cids
++    clusters <- h$create_group("clusters")
++    clusters[["cluster_ids"]] <- seq_len(K)
++    scans <- h$create_group("scans")
++    for (run in runs_data) {
++      group <- scans$create_group(run$scan_name)$create_group("clusters_summary")
++      group[["summary_data"]] <- run$data
++    }
++  }
+ 
+   list(h5_path = h5_path, runs_data = runs_data, K = K, T_obs = T_obs,
+        tmpdir = tmpdir, mask = mask, clus = clus)
+@@ -283,7 +299,7 @@ test_that("nf_write/nf_read round-trips parcel CSV nftab", {
+ }
+ 
+ test_that("nf_ingest_parcel_h5() creates nftab from single-run H5", {
+-  skip_if_not_installed("fmristore")
++  skip_if_not_installed("hdf5r")
+   skip_if_not_installed("neuroim2")
+ 
+   fx <- .make_fmristore_h5(K = 3L, T_obs = 6L)
+@@ -299,7 +315,7 @@ test_that("nf_ingest_parcel_h5() creates nftab from single-run H5", {
+ })
+ 
+ test_that("nf_resolve() returns correct vector for fmristore single-run", {
+-  skip_if_not_installed("fmristore")
++  skip_if_not_installed("hdf5r")
+   skip_if_not_installed("neuroim2")
+ 
+   fx <- .make_fmristore_h5(K = 4L, T_obs = 5L, dims = c(4L, 4L, 4L), seed = 7)
+@@ -317,7 +333,7 @@ test_that("nf_resolve() returns correct vector for fmristore single-run", {
+ })
+ 
+ test_that("nf_ingest_parcel_h5() handles multi-run H5", {
+-  skip_if_not_installed("fmristore")
++  skip_if_not_installed("hdf5r")
+   skip_if_not_installed("neuroim2")
+ 
+   fx <- .make_fmristore_h5(K = 3L, T_obs = 4L,
+@@ -343,7 +359,7 @@ test_that("nf_ingest_parcel_h5() handles multi-run H5", {
+ })
+ 
+ test_that("nf_ingest_parcel_h5() errors on design row mismatch", {
+-  skip_if_not_installed("fmristore")
++  skip_if_not_installed("hdf5r")
+   skip_if_not_installed("neuroim2")
+ 
+   fx <- .make_fmristore_h5(K = 2L, T_obs = 4L, dims = c(2L, 2L, 2L), seed = 1)
+@@ -358,7 +374,7 @@ test_that("nf_ingest_parcel_h5() errors on design row mismatch", {
+ })
+ 
+ test_that("nf_ingest_parcel_h5() writes parcel_map.tsv when output_dir set", {
+-  skip_if_not_installed("fmristore")
++  skip_if_not_installed("hdf5r")
+   skip_if_not_installed("neuroim2")
+ 
+   fx <- .make_fmristore_h5(K = 3L, T_obs = 4L, seed = 0)
+@@ -376,3 +392,32 @@ test_that("nf_ingest_parcel_h5() writes parcel_map.tsv when output_dir set", {
+   expect_true("x_centroid" %in% names(pm))
+   expect_equal(nrow(pm), fx$K)
+ })
++
++test_that("stored summaries honor masked voxel and explicit parcel order", {
++  skip_if_not_installed("hdf5r")
++  path <- tempfile(fileext = ".h5")
++  on.exit(unlink(path), add = TRUE)
++  h <- hdf5r::H5File$new(path, "w")
++  hdf5r::h5attr(h, "fmristore_class") <- "H5ParcellatedScanSummary"
++  h[["mask"]] <- array(c(1L, 0L, 1L, 1L, 0L, 0L, 0L, 1L), c(2L, 2L, 2L))
++  h[["cluster_map"]] <- c(8L, 3L, 8L, 3L)
++  clusters <- h$create_group("clusters")
++  clusters[["cluster_ids"]] <- c(8L, 3L)
++  scan <- h$create_group("scans")$create_group("task")
++  group <- scan$create_group("clusters_summary")
++  group[["summary_data"]] <- cbind(81:83, 31:33)
++  h$close_all()
++
++  info <- .read_parcel_summary(path, NULL, NULL)
++  meta <- .compute_parcel_meta(info)
++  expect_equal(meta$index, c(8L, 3L))
++  expect_equal(meta$x_centroid, c(1.5, 1.5))
++  expect_equal(meta$y_centroid, c(1.5, 2))
++  expect_equal(meta$z_centroid, c(1, 1.5))
++  expect_equal(.read_parcel_summary(path, NULL, 2L), c(82, 32))
++  expect_error(.read_parcel_summary(path, NULL, 4L), "row_index")
++  h <- hdf5r::H5File$new(path, "r+")
++  h[["clusters/cluster_ids"]][] <- c(8L, 5L)
++  h$close_all()
++  expect_error(.read_parcel_summary(path, NULL, NULL), "disagree")
++})

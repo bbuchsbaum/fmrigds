@@ -29,3 +29,7 @@ A MapFamily object with mass-preserving traits
 \description{
 Optimal transport family helper
 }
+\examples{
+s <- space_sample_labels(c("left", "right"))
+OTFamily("transport", s, s, list(a = diag(2) / 2))
+}

@@ -27,7 +27,15 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::covr, any::xml2
+          # Keep development sources out of the CRAN DESCRIPTION.
+          extra-packages: |
+            any::covr
+            any::xml2
+            github::bbuchsbaum/fmridataset
+            github::bbuchsbaum/fmristore
+            github::bbuchsbaum/multidesign
+            github::bbuchsbaum/neurotabs
+            github::bbuchsbaum/neurothresh
           needs: coverage
 
       - name: Test coverage

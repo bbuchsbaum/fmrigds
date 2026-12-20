@@ -8,6 +8,11 @@
 #' @param ... Additional arguments passed to methods
 #'
 #' @return A `gds` object
+#' @examples
+#' g <- as_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'             space = space_sample_labels(c("left", "right")),
+#'             subjects = c("a", "b"), contrasts = "task")
+#' dim(assay(g))
 #' @export
 as_gds <- function(x, ...) UseMethod("as_gds")
 

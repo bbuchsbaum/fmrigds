@@ -1,5 +1,7 @@
 .frame_dep_available <- function(package) {
-  requireNamespace(package, quietly = TRUE)
+  minimum <- c(fmridataset = "0.11.0.9000", multidesign = "0.1.0.9000")
+  requireNamespace(package, quietly = TRUE) &&
+    utils::packageVersion(package) >= minimum[[package]]
 }
 
 # fmridataset and multidesign are Suggests: every frame entry point checks
@@ -13,7 +15,7 @@
       if (length(missing) > 1L) "s " else " ",
       paste0("'", missing, "'", collapse = " and "),
       ", which ", if (length(missing) > 1L) "are" else "is",
-      " not installed. Install from GitHub, e.g. remotes::install_github(c(",
+      " missing or outdated. Install from GitHub, e.g. remotes::install_github(c(",
       paste0("\"bbuchsbaum/", missing, "\"", collapse = ", "),
       ")).",
       call. = FALSE

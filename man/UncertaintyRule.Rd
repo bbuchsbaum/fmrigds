@@ -32,3 +32,6 @@ Uncertainty rule descriptor
 \description{
 Specify how uncertainty is propagated through a map
 }
+\examples{
+UncertaintyRule("independent")
+}

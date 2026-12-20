@@ -426,6 +426,7 @@
   }
   if (!is.null(fit$Q)) maps$Q <- as.numeric(fit$Q)
   if (!is.null(fit$tau2)) maps$tau2 <- as.numeric(fit$tau2)
+  if (is_ols) out$contributed <- contributed
   if (!is.null(fit$df_res)) maps$reducer_df_res <- as.numeric(fit$df_res)
   if (!is.null(fit$sigma2)) maps$sigma2 <- as.numeric(fit$sigma2)
   if (!is.null(fit$n_obs)) maps$n_obs <- as.numeric(fit$n_obs)

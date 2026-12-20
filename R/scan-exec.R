@@ -70,6 +70,7 @@
     }
   }, add = TRUE)
 
+  .check_source_axes(plan, handle)
   state <- initialize(context)
   run <- tryCatch(
     {
@@ -167,12 +168,7 @@
 }
 
 .read_examination_block <- function(adapter, handle, plan, assays, block) {
-  columns <- plan$meta$adapter_columns %||% list(
-    effect_cols = NULL,
-    subject_col = NULL,
-    sample_col = NULL,
-    contrast_col = NULL
-  )
+  columns <- .source_columns(plan)
   adapter$read(
     handle,
     assays = assays,

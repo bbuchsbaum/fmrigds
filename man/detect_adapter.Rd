@@ -17,3 +17,6 @@ Adapter name
 \description{
 Detect the best adapter for a source
 }
+\examples{
+detect_adapter(data.frame(sample = "roi", subject = "a", contrast = "task", beta = 1, var = 1))
+}

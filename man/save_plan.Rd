@@ -19,13 +19,24 @@ and can be restored with \code{\link[=load_plan]{load_plan()}}.
 \description{
 Writes the plan's source binding, metadata, and operation nodes to a JSON
 file. Dense matrices are stored as numeric data with
-their dimensions. Sparse operators, map families and \code{map_linear} objects are stored as ASCII
-R serializations (the same encoding used for alignments in GDS HDF5 stores).
+their dimensions. Sparse operators, map families and \code{map_linear} objects are stored as
+explicit JSON coordinate data.
 Function-valued components that cannot be represented faithfully, such as a
 custom \code{\link[=MaskPolicy]{MaskPolicy()}} function or a covariance provider, cause an error at
 save time rather than being silently dropped.
+Source specifications and typed option inputs (for example, permutation-sign
+matrices) use explicit JSON type envelopes. Unsupported classes and functions
+are refused; re-apply them after loading.
 }
 \details{
 The file records a digest of the serialized plan, which \code{\link[=load_plan]{load_plan()}}
 verifies.
+}
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+path <- tempfile(fileext = ".json")
+save_plan(reduce(p, "fixed"), path)
+explain_plan(load_plan(path))
 }

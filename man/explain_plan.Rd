@@ -15,3 +15,9 @@ A data.frame with one row per node (printed and returned invisibly)
 \description{
 Explain a plan's operations in a tidy table
 }
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+explain_plan(reduce(p, "random"))
+}

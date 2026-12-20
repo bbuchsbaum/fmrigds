@@ -48,3 +48,6 @@ Metadata list
 \description{
 Construct default metadata for a GDS object
 }
+\examples{
+gds_metadata(units = list(beta = "percent signal change"))$units
+}

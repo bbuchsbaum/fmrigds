@@ -84,6 +84,21 @@ t test. It can infer the tested two-level group column from \code{formula}
 and \code{col_data}, or use \code{options$group} directly.
 \item Common options include \code{n_perm}, \code{seed}, \code{alternative}, and for
 \code{"perm:twosample"} \code{variance = "welch"} or \code{"pooled"}.
+\item Supplied \code{options$signs} and \code{options$group_mat} must be nonempty numeric
+matrices with exactly one column per subject and entries -1/+1 or 0/1.
+Each relabelling must preserve the observed group sizes. \code{NA} and
+\code{NaN} are missing. Infinite outcomes are rejected.
+\item A statistic is undefined when there are too few observations or its
+standard error is zero. Undefined observed tests return missing values.
+\code{p_perm} counts only defined draws at that feature, adding one to the
+numerator and denominator for the observation. With no defined draws
+the result is one. This conditions the test on being estimable.
+\item Each joint draw uses the maximum over the same family of features,
+including those untestable under the observed assignment. Undefined
+statistics contribute no exceedance (an empty maximum is minus infinity).
+\code{p_fwer} uses all joint draws and is bounded below by \code{p_perm}.
+The resampling scheme must be exchangeable under the null, including
+the pattern of missing observations.
 \item Outputs include \code{t_g}, parametric \code{p_g}, permutation \code{p_perm}, and
 max-statistic family-wise \code{p_fwer}. The maximum is taken in the direction
 of \code{alternative} (max t for \code{"greater"}, max -t for \code{"less"}, max |t| for
@@ -105,7 +120,7 @@ with df = n - 1, so voxels with different subject counts are on one
 scale) or the t statistic itself (\code{"t"}, as in FSL randomise).
 \item TFCE: \code{tfce_H} (default 2), \code{tfce_E} (0.5) and \code{tfce_dh} (0.1); the
 integral is evaluated at heights \verb{dh, 2 dh, ...} up to the map maximum,
-exactly as in \code{\link[neurothresh:tfce_transform]{neurothresh::tfce_transform()}}.
+exactly as in \code{neurothresh::tfce_transform()}.
 \item Clusters: the cluster-forming threshold is \code{options$cluster_threshold} on
 the scale of the spatial statistic, or \code{options$cluster_p} (default
 0.001), a one-tailed p converted with that scale (\code{qnorm} for z, \code{qt} with
@@ -116,12 +131,11 @@ or by extent (\code{"extent"}).
 \item Tails: \code{"greater"} uses positive clusters/TFCE, \code{"less"} negative ones,
 \code{"two.sided"} both; the two-sided null takes each permutation's maximum
 over both tails.
-\item Missing data: subjects with non-finite values are dropped voxel by voxel.
-A voxel with fewer than \code{options$min_subjects} (default 2) finite
-subjects, or zero variance, has no statistic: it is excluded from the
-mask for TFCE and clustering (it never exceeds a threshold and does not
-connect its neighbours), and its spatial assays are \code{NA}.
-\item p-values are \verb{(1 + #\{null >= observed\}) / (1 + n_null)}; the observed
+\item Within each map, voxels below \code{options$min_subjects} (default 2)
+or with zero variance do not connect clusters or enter TFCE. Their
+observed spatial assays are missing when the observed t is undefined.
+\item Spatial p-values use all draws, with one added to both the exceedance
+count and the draw count for the observation. The observed
 (all +1) sign vector is never part of the null. With generated signs,
 \code{n_perm} null flips are drawn; a user-supplied \code{options$signs} whose first
 row is all +1 has that row excluded.
@@ -245,6 +259,15 @@ p-value as \code{t_g}), and per-group finite counts \code{n0}, \code{n1}; \code{
 }
 }
 
+\examples{
+d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+                 contrast = "task", stringsAsFactors = FALSE)
+d$beta <- 1:6
+d$var <- 1
+plan <- gds(d, format = "tabular")
+fit <- compute(reduce(plan, method = "fixed"))
+assay(fit, "beta_g")
+}
 \seealso{
 \code{\link[=gds]{gds()}}, \code{\link[=compute]{compute()}}, \code{\link[=as_plan]{as_plan()}}, \code{\link[=new_gds]{new_gds()}}, \code{\link[=gds_source]{gds_source()}}
 }

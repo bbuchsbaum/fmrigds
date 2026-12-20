@@ -15,3 +15,6 @@ A list with fields \code{name}, \code{fun}, \code{requires}, \code{provides}, or
 \description{
 Get post-hoc method by name
 }
+\examples{
+get_posthoc("fdr:bh")$name
+}

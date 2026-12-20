@@ -1,0 +1,56 @@
+
+R version 4.5.1 (2025-06-13) -- "Great Square Root"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: aarch64-apple-darwin20
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+> library(testthat)
+Warning message:
+package 'testthat' was built under R version 4.5.2 
+> library(fmrigds)
+
+Attaching package: 'fmrigds'
+
+The following object is masked from 'package:stats':
+
+    contrasts
+
+> 
+> test_check("fmrigds")
+/Volumes/Temp/tmp/RtmpNlAxpv/R.INSTALL63086217f59c/arrow/tools/cpp/src/arrow/util/cpu_info.cc:242: IOError: sysctlbyname failed for 'hw.l1dcachesize'. Detail: [errno 1] Operation not permitted
+/Volumes/Temp/tmp/RtmpNlAxpv/R.INSTALL63086217f59c/arrow/tools/cpp/src/arrow/util/cpu_info.cc:242: IOError: sysctlbyname failed for 'hw.l2cachesize'. Detail: [errno 1] Operation not permitted
+/Volumes/Temp/tmp/RtmpNlAxpv/R.INSTALL63086217f59c/arrow/tools/cpp/src/arrow/util/cpu_info.cc:242: IOError: sysctlbyname failed for 'hw.l3cachesize'. Detail: [errno 1] Operation not permitted
+/Volumes/Temp/tmp/RtmpNlAxpv/R.INSTALL63086217f59c/arrow/tools/cpp/src/arrow/util/cpu_info.cc:242: IOError: sysctlbyname failed for 'hw.optional.neon'. Detail: [errno 1] Operation not permitted
+boundary (singular) fit: see help('isSingular')
+  index     op      summary
+1     1 derive             
+2     2 reduce method=fixed
+  index     op      summary
+1     1 derive             
+2     2 reduce method=fixed
+[ FAIL 0 | WARN 0 | SKIP 10 | PASS 4031 ]
+
+══ Skipped tests (10) ══════════════════════════════════════════════════════════
+• neurothresh header not installed (1): 'test-perm-spatial.R:154:3'
+• neurothresh without compiled TFCE (1): 'test-perm-spatial.R:120:3'
+• On CRAN (8): 'test-catalog.R:82:3', 'test-catalog.R:98:3',
+  'test-catalog.R:117:3', 'test-catalog.R:387:3', 'test-omp-fork.R:5:3',
+  'test-posthoc-neurothresh.R:111:3', 'test-posthoc-neurothresh.R:248:3',
+  'test-review-load.R:4:3'
+
+[ FAIL 0 | WARN 0 | SKIP 10 | PASS 4031 ]
+> 
+> proc.time()
+   user  system elapsed 
+ 18.566   2.854  21.796 

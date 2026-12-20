@@ -19,3 +19,9 @@ For objects that are not GDS objects or plans (for example factors), the
 default method delegates to \code{\link[stats:contrasts]{stats::contrasts()}}, so attaching fmrigds does
 not break base model-contrast code.
 }
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+contrasts(p)
+}

@@ -27,3 +27,12 @@ Updated plan with a write node appended
 Adds a lazy write operation to the plan. Data are only written when
 \code{\link[=compute]{compute()}} executes.
 }
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+path <- tempfile(fileext = ".csv")
+export <- write_out(p, path, "csv")
+invisible(compute(export))
+utils::read.csv(path)
+}

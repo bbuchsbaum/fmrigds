@@ -40,6 +40,12 @@
                                               control) {
   if (!length(state$selected_index)) return(state)
   mode <- diagnostic$mode
+  if (!is.null(diagnostic$contributed)) {
+    state <- .selected_map_assign(
+      state, "contributed", t(diagnostic$contributed[state$selected_index, , drop = FALSE]),
+      ordinal, contrast_index, mode
+    )
+  }
   state <- .selected_map_assign(
     state, "observed", t(beta[state$selected_index, , drop = FALSE]),
     ordinal, contrast_index, "observed"

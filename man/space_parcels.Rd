@@ -19,3 +19,6 @@ Space object
 \description{
 Create a parcels/ROI space descriptor
 }
+\examples{
+space_parcels(c("frontal", "occipital"))
+}

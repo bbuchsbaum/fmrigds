@@ -13,3 +13,5 @@ lib/
 repomix-output.txt
 repomix-output.xml
 .albersdown.bak/
+.DS_Store
+Rplots.pdf

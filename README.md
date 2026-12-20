@@ -296,7 +296,12 @@ compute(plan_with_write)
 remotes::install_github("bbuchsbaum/fmrigds")
 
 # Optional packages for specific workflows
-install.packages(c("arrow", "neuroim2", "neurotabs", "neurothresh"))
+install.packages(c("arrow", "neuroim2"))
+install.packages(c("fmridataset", "fmristore"),
+                 repos = c("https://bbuchsbaum.r-universe.dev", "https://cloud.r-project.org"))
+# Frame models, NFTab inputs and optional spatial comparisons, respectively
+remotes::install_github(c("bbuchsbaum/multidesign", "bbuchsbaum/neurotabs",
+                          "bbuchsbaum/neurothresh"))
 ```
 
 ## Development

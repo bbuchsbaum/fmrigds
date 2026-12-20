@@ -23,3 +23,8 @@ Invisibly returns \code{x} (and prints a summary)
 \description{
 Human-readable summary of a realised GDS or a lazy \code{gds_plan}.
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+explain(g)
+}
