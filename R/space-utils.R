@@ -64,7 +64,11 @@ space_from_nifti <- function(path, mask = NULL) {
 space_subset <- function(space, idx, pack = FALSE) {
   if (inherits(space, "space_parcels")) {
     if (is.logical(idx)) idx <- which(idx)
-    space_parcels(labels = space$labels[idx], lookup = space$lookup, membership = NULL)
+    lookup <- space$lookup
+    if (is.data.frame(lookup) && nrow(lookup) == length(space$labels)) {
+      lookup <- lookup[idx, , drop = FALSE]
+    }
+    space_parcels(labels = space$labels[idx], lookup = lookup, membership = NULL)
   } else if (inherits(space, "space_sample_labels")) {
     if (is.logical(idx)) idx <- which(idx)
     space_sample_labels(labels = space$labels[idx])

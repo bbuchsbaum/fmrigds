@@ -52,7 +52,7 @@ compute <- function(x,
 
   probe <- plan$source$probe
   .check_source_axes(plan, handle)
-  # Adapters without subject/contrast pushdown must be sliced here. Never
+  # Adapters without axis block pushdown must be sliced here. Never
   # guess whether a full-length permutation was honoured from its length.
   read_block <- block
   fallback <- list()
@@ -61,9 +61,14 @@ compute <- function(x,
     idx <- .normalize_block_index(block[[axis]], probe$dims[[axis]], axis)
     if (!length(idx) || anyDuplicated(idx)) stop("Empty or duplicated ", axis, " block index.")
     block[[axis]] <- read_block[[axis]] <- idx
-    if (axis != "sample" && !isTRUE(adapter$capabilities[[paste0(axis, "_blocks")]])) {
+    if (!isTRUE(adapter$capabilities[[paste0(axis, "_blocks")]])) {
       fallback[[axis]] <- idx
-      read_block[[axis]] <- NULL
+      # For sample subsets on legacy adapters without explicit capabilities,
+      # still forward proper subsets to read() (preserving adapter hook tests),
+      # but strip full-length permutations so they cannot be double-permuted.
+      if (axis != "sample" || length(idx) == probe$dims[["sample"]]) {
+        read_block[[axis]] <- NULL
+      }
     }
   }
 
@@ -85,10 +90,16 @@ compute <- function(x,
     contrast_names = plan$meta$contrast_names %||% NULL
   )
 
-  if (length(fallback)) {
+  if (length(fallback) && length(arrays)) {
+    n_read <- dim(arrays[[1L]])[1L]
+    i <- if (!is.null(fallback$sample) && n_read == probe$dims[["sample"]]) {
+      fallback$sample
+    } else {
+      seq_len(n_read)
+    }
     j <- fallback$subject %||% seq_len(dim(arrays[[1L]])[2L])
     k <- fallback$contrast %||% seq_len(dim(arrays[[1L]])[3L])
-    arrays <- lapply(arrays, function(a) a[, j, k, drop = FALSE])
+    arrays <- lapply(arrays, function(a) a[i, j, k, drop = FALSE])
   }
   if (!is.null(assays)) return(arrays)
   # A beta-only fmristore (e.g. a parcel time series) has no sampling
@@ -156,11 +167,14 @@ compute <- function(x,
 
   metadata <- plan$source$probe$metadata
   # Covariance attachments carried over from an earlier reduce are indexed by
-  # the original sample and contrast axes; once this plan narrows those axes
-  # they no longer line up with the assays, so drop them (the cov:* assays are
-  # subset along with everything else).
+  # the original sample and contrast axes; once this plan narrows or transforms
+  # those axes they no longer line up with the assays, so drop them (the cov:*
+  # assays are subset along with everything else).
   narrows <- !is.null(block$sample) || !is.null(block$contrast) ||
-    any(vapply(plan$nodes, function(n) identical(n$op, "subset_axis"), logical(1)))
+    any(vapply(plan$nodes, function(n) {
+      (identical(n$op, "subset_axis") && (!is.null(n$sample) || !is.null(n$contrast))) ||
+        n$op %in% c("mask_policy", "map", "align_to_group")
+    }, logical(1)))
   if (narrows && length(metadata$attachments)) {
     keep <- !vapply(metadata$attachments,
                     function(a) is.list(a) && identical(a$type, "cov_tri"), logical(1))
@@ -364,6 +378,12 @@ canonicalize_node <- function(node) {
   meta_maps <- plan$meta$map_families %||% list()
   if (length(meta_maps)) registry[names(meta_maps)] <- meta_maps
 
+  drop_cov_attachments <- function(att) {
+    if (!length(att)) return(att)
+    keep <- !vapply(att, function(a) is.list(a) && identical(a$type, "cov_tri"), logical(1))
+    att[keep]
+  }
+
   for (node in plan$nodes) {
     op <- node$op
     if (op == "subset_axis") {
@@ -383,6 +403,7 @@ canonicalize_node <- function(node) {
           current_row_data <- current_row_data[subset_info$samples, , drop = FALSE]
         }
         current_space <- .subset_space(current_space, subset_info$samples)
+        attachments <- drop_cov_attachments(attachments)
       }
       if (!is.null(subset_info$subjects)) {
         current_subjects <- current_subjects[subset_info$subjects]
@@ -392,6 +413,7 @@ canonicalize_node <- function(node) {
         if (!is.null(current_contrast_data)) {
           current_contrast_data <- current_contrast_data[current_contrasts, , drop = FALSE]
         }
+        attachments <- drop_cov_attachments(attachments)
       }
     } else if (op == "derive") {
       arrays <- execute_derive(arrays, node$what, node$options)
@@ -407,6 +429,7 @@ canonicalize_node <- function(node) {
       arrays <- res$arrays
       current_space <- res$space
       current_row_data <- NULL
+      attachments <- drop_cov_attachments(attachments)
       subset_info <- list(samples = NULL, subjects = NULL, contrasts = NULL)
     } else if (op == "mask_policy") {
       res <- apply_mask_policy(node, arrays, current_space)
@@ -416,11 +439,13 @@ canonicalize_node <- function(node) {
       if (!is.null(subset_info$samples) && !is.null(current_row_data)) {
         current_row_data <- current_row_data[subset_info$samples, , drop = FALSE]
       }
+      attachments <- drop_cov_attachments(attachments)
     } else if (op == "map") {
       res <- apply_map_to(node, arrays, current_space)
       arrays <- res$arrays
       current_space <- res$space
       current_row_data <- NULL
+      attachments <- drop_cov_attachments(attachments)
       subset_info <- list(samples = NULL, subjects = NULL, contrasts = NULL)
     } else if (op == "reduce") {
       res <- apply_reduce(node, arrays, node$weights, current_subjects, col_data, current_contrast_data, current_contrasts,

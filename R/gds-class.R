@@ -675,7 +675,7 @@ metadata.gds <- function(x) x$metadata
 
   if (!is.null(space)) {
     if (!is.null(space$labels)) {
-      if (synthetic && .is_positional_sample_labels(space$labels, n_samples)) {
+      if (synthetic) {
         return(NULL)
       }
       return(as.character(space$labels))

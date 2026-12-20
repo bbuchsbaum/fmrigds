@@ -15,7 +15,7 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
   # so realised plans are instead protected by the metadata-flag guard in the
   # reduce() verb). Keyed on the attribute, not on values, so a legitimate real
   # variance that happens to equal 1 is not falsely tripped.
-  if ("var" %in% req && isTRUE(attr(arrays$var, "synthetic_unit_variance"))) {
+  if ("var" %in% req && isTRUE(attr(arrays[["var"]], "synthetic_unit_variance"))) {
     stop(sprintf(
       paste0("Reducer '%s' is variance-weighted, but the `var` assay is a synthetic ",
              "unit-variance placeholder (beta/stat maps ingested without standard errors), ",
@@ -46,10 +46,10 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     ), call. = FALSE)
   }
 
-  beta <- arrays$beta
-  var  <- arrays$var
-  z    <- arrays$z
-  p    <- arrays$p
+  beta <- arrays[["beta"]]
+  var  <- arrays[["var"]]
+  z    <- arrays[["z"]]
+  p    <- arrays[["p"]]
   dims <- dim(beta %||% var %||% z %||% p)
   n_samples <- dims[1]; n_subject <- dims[2]; n_contrast <- dims[3]
 
@@ -134,7 +134,7 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     }
     lancaster_dfmat <- NULL
     if (identical(reducer$name, "combine:lancaster") && is.null(opts_local$dfw)) {
-      df_src <- arrays$df %||% arrays$df1
+      df_src <- arrays[["df"]] %||% arrays[["df1"]]
       if (!is.null(df_src)) {
         lancaster_dfmat <- matrix(
           as.integer(round(as.numeric(df_src[, , k]))),
@@ -161,7 +161,7 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     res <- if (!is.null(lancaster_dfmat)) {
       .lancaster_by_df_rows(reducer, p_mat, lancaster_dfmat, opts_local, arrays)
     } else {
-      reducer$fun(beta_mat, var_mat, X, z_mat, p_mat, arrays$df, arrays$df1, arrays$df2, opts_local)
+      reducer$fun(beta_mat, var_mat, X, z_mat, p_mat, arrays[["df"]], arrays[["df1"]], arrays[["df2"]], opts_local)
     }
     .warn_on_reduced_effective_n(reducer$name, res$n_eff, n_subject)
     #
@@ -219,7 +219,13 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     if (!is.null(res$cov_tri)) {
       c_name <- as.character(k)
       key <- paste0("reduce/", reducer$name, "/contrast=", c_name)
-      par_names <- colnames(X) %||% paste0("X", seq_len(ncol(X)))
+      par_names <- if (!is.null(X)) colnames(X) %||% paste0("X", seq_len(ncol(X))) else {
+        rownames(res$coef %||% res$se_coef) %||% {
+          L <- nrow(res$cov_tri)
+          p_inferred <- as.integer(round((-1 + sqrt(1 + 8 * L)) / 2))
+          paste0("X", seq_len(p_inferred))
+        }
+      }
       # Promote to assays: cov:<term_i>:<term_j> with [samples x 1 x contrasts]
       t_idx <- 1L
       p_len <- length(par_names)
@@ -238,31 +244,26 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     }
   }
 
-  # Merge param arrays collected across contrasts
+  # Merge param arrays collected across contrasts.
+  # Start group-level results strictly from reducer outputs so leftover
+  # subject-level assays (e.g. when n_subject == 1) never leak into "meta".
   out_arrays <- c(out_arrays, param_arrays)
-  # Merge back into arrays; if param-suffixed fields exist, replace arrays entirely
-  #
-  has_param <- length(param_arrays) > 0
-  if (has_param) {
-    arrays <- out_arrays
-  } else {
-    arrays[names(out_arrays)] <- out_arrays
-  }
+  arrays <- out_arrays
   # Maintain common convenience derivations and legacy field mapping
   if (all(c("beta_g", "var_g") %in% names(out_arrays))) {
-    arrays$se_g <- arrays$se_g %||% sqrt(arrays$var_g)
-    arrays$z_g <- arrays$z_g %||% (arrays$beta_g / arrays$se_g)
+    arrays$se_g <- arrays[["se_g"]] %||% sqrt(arrays[["var_g"]])
+    arrays$z_g <- arrays[["z_g"]] %||% (arrays[["beta_g"]] / arrays[["se_g"]])
     # Only compute two-sided p if reducer didn't provide p_g
-    if (is.null(arrays$p_g)) {
-      arrays$p_g <- 2 * stats::pnorm(-abs(arrays$z_g))
+    if (is.null(arrays[["p_g"]])) {
+      arrays$p_g <- 2 * stats::pnorm(-abs(arrays[["z_g"]]))
     }
     # Legacy: overwrite beta/var for group-level result
-    arrays$beta <- arrays$beta_g
-    arrays$var  <- arrays$var_g
+    arrays$beta <- arrays[["beta_g"]]
+    arrays$var  <- arrays[["var_g"]]
   }
   if (all(c("z_g", "p_g") %in% names(out_arrays))) {
-    arrays$z <- arrays$z_g
-    arrays$p <- arrays$p_g
+    arrays$z <- arrays[["z_g"]]
+    arrays$p <- arrays[["p_g"]]
   }
   # After reduction, collapse to group-level: drop any leftover assays with subject dimension > 1
   arrays <- Filter(function(a) {
@@ -312,11 +313,11 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
 
 .ensure_required_arrays <- function(arrays, requires) {
   # Support se<->var auto-derivation when reducers declare needs
-  need_var <- ("var" %in% requires) && is.null(arrays$var) && !is.null(arrays$se)
+  need_var <- ("var" %in% requires) && is.null(arrays[["var"]]) && !is.null(arrays[["se"]])
   if (need_var) arrays$var <- derive_var(arrays)
-  need_se <- ("se" %in% requires) && is.null(arrays$se) && !is.null(arrays$var)
+  need_se <- ("se" %in% requires) && is.null(arrays[["se"]]) && !is.null(arrays[["var"]])
   if (need_se) arrays$se <- derive_se(arrays)
-  need_z <- ("z" %in% requires) && is.null(arrays$z)
+  need_z <- ("z" %in% requires) && is.null(arrays[["z"]])
   # A per-term `p_coef:<term>` family (regression/LMM output) satisfies the "p"
   # requirement: the FDR post-hoc resolves it itself. Only derive a bare `p`
   # when neither an exact `p` nor any `p_coef:<term>` is available, so that
@@ -347,7 +348,7 @@ apply_reduce <- function(node, arrays, weights, subjects, col_data = NULL, contr
     opts_g <- opts
     opts_g$dfw <- dfmat[idx[1L], ]
     res_g <- reducer$fun(NULL, NULL, NULL, NULL, p_mat[, idx, drop = FALSE],
-                         arrays$df, arrays$df1, arrays$df2, opts_g)
+                         arrays[["df"]], arrays[["df1"]], arrays[["df2"]], opts_g)
     for (nm in names(res_g)) {
       if (is.null(out[[nm]])) out[[nm]] <- rep(NA_real_, n_samples)
       out[[nm]][idx] <- as.numeric(res_g[[nm]])

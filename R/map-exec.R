@@ -79,11 +79,11 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
 }
 
 .map_with_effect_scale <- function(arrays, map, uncertainty) {
-  var_source <- arrays$var
-  df_source <- arrays$df
+  var_source <- arrays[["var"]]
+  df_source <- arrays[["df"]]
   had_stats <- any(c("z", "p") %in% names(arrays))
 
-  res <- .map_effect_variance(map, arrays$beta, arrays$var, uncertainty)
+  res <- .map_effect_variance(map, arrays[["beta"]], arrays[["var"]], uncertainty)
 
   out <- list(beta = res$beta, var = res$var)
   if (!is.null(df_source)) {
@@ -141,7 +141,8 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
 
 .combine_stouffer <- function(arrays, map) {
   row_at <- .map_rows(map)
-  dims <- dim(arrays$z)
+  z_arr <- arrays[["z"]]
+  dims <- dim(z_arr)
   n_target <- nrow(map)
   z_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
 
@@ -153,7 +154,7 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
     if (denom <= 0) next
     for (j in seq_len(dims[2])) {
       for (k in seq_len(dims[3])) {
-        z_out[i, j, k] <- sum(w * arrays$z[idx, j, k]) / sqrt(denom)
+        z_out[i, j, k] <- sum(w * z_arr[idx, j, k]) / sqrt(denom)
       }
     }
   }
@@ -164,9 +165,12 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
 }
 
 .combine_fisher <- function(arrays, map) {
-  if (!"z" %in% names(arrays)) .validate_combiner_p(arrays[["p"]])
+  has_z <- "z" %in% names(arrays)
+  if (!has_z) .validate_combiner_p(arrays[["p"]])
   row_at <- .map_rows(map)
-  dims <- if ("z" %in% names(arrays)) dim(arrays$z) else dim(arrays$p)
+  z_arr <- arrays[["z"]]
+  p_arr <- arrays[["p"]]
+  dims <- if (has_z) dim(z_arr) else dim(p_arr)
   n_target <- nrow(map)
   chi_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
   df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
@@ -177,12 +181,12 @@ apply_map_to <- function(node, arrays, source_space = NULL) {
     if (!length(idx)) next
     for (j in seq_len(dims[2])) {
       for (k in seq_len(dims[3])) {
-        if ("z" %in% names(arrays)) {
+        if (has_z) {
           # Work on the log scale so far-tail z values do not underflow to
           # p = 0 (which would make chi2 infinite).
-          log_p <- log(2) + stats::pnorm(-abs(arrays$z[idx, j, k]), log.p = TRUE)
+          log_p <- log(2) + stats::pnorm(-abs(z_arr[idx, j, k]), log.p = TRUE)
         } else {
-          log_p <- log(arrays$p[idx, j, k])
+          log_p <- log(p_arr[idx, j, k])
         }
         chi <- -2 * sum(log_p)
         df_val <- 2 * length(log_p)

@@ -121,13 +121,15 @@ as_gds.data.frame <- function(x,
                               ...) {
   mapping <- utils::modifyList(
     list(sample = "sample", subject = "subject", contrast = "contrast",
-         assays = list(beta = "beta", var = "var", se = NULL),
+         assays = list(beta = "beta", var = "var", se = "se"),
          contrast_data = NULL,
          roi = NULL),
     mapping %||% list()
   )
   effect_cols <- mapping$assays
   effect_cols <- effect_cols[!vapply(effect_cols, is.null, logical(1L))]
+  # Keep only mapped assay columns present in x (matching tabular adapter)
+  effect_cols <- effect_cols[vapply(effect_cols, function(col) col %in% names(x), logical(1L))]
 
   # Reuse tabular adapter's probe/read logic on in-memory data
   handle <- list(data = x, path = "<memory>")
@@ -143,13 +145,17 @@ as_gds.data.frame <- function(x,
   )
   arrs <- .tabular_read(
     handle,
-    assays = names(effect_cols),
+    assays = probe$assays,
     effect_cols = effect_cols,
     subject_col = mapping$subject,
     sample_col = mapping$sample,
     roi_col = mapping$roi,
     contrast_col = mapping$contrast
   )
+  meta_out <- metadata %||% list()
+  if (isTRUE(probe$metadata$synthetic_var) && is.null(meta_out$synthetic_var)) {
+    meta_out$synthetic_var <- TRUE
+  }
   g <- new_gds(
     arrs,
     probe$space,
@@ -157,7 +163,7 @@ as_gds.data.frame <- function(x,
     probe$contrasts,
     col_data = col_data,
     row_data = row_data,
-    metadata = metadata
+    metadata = meta_out
   )
   contrast_df <- contrast_data %||% probe$contrast_data %||% NULL
   if (!is.null(contrast_df)) {

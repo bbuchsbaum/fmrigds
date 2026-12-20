@@ -84,16 +84,17 @@
 .extract_examination_conclusion <- function(arrays, node, estimand, alpha) {
   q_name <- if (!is.null(arrays[[paste0("q_coef:", estimand)]])) {
     paste0("q_coef:", estimand)
-  } else if (!is.null(arrays$q)) {
+  } else if (!is.null(arrays[["q"]])) {
     "q"
   } else {
     NA_character_
   }
   adjusted <- if (!is.na(q_name)) arrays[[q_name]] else NULL
-  significant <- if (!is.null(arrays$sig_mask)) {
-    out <- array(NA, dim(arrays$sig_mask))
-    ok <- is.finite(arrays$sig_mask)
-    out[ok] <- arrays$sig_mask[ok] != 0
+  sig_mask <- arrays[["sig_mask"]]
+  significant <- if (!is.null(sig_mask)) {
+    out <- array(NA, dim(sig_mask))
+    ok <- is.finite(sig_mask)
+    out[ok] <- sig_mask[ok] != 0
     out
   } else if (!is.null(adjusted)) {
     out <- array(NA, dim(adjusted))
@@ -104,7 +105,7 @@
     NULL
   }
   source_assay <- node$options$source %||%
-    if (!is.null(arrays$p)) "p" else paste0("p_coef:", estimand)
+    if (!is.null(arrays[["p"]])) "p" else paste0("p_coef:", estimand)
   list(
     adjusted = adjusted,
     significant = significant,
@@ -201,9 +202,10 @@
                                          node,
                                          contract,
                                          status,
-                                         reason) {
+                                         reason,
+                                         estimands = NULL) {
   selected <- examination$config$retained_subjects %||% NA_character_
-  estimands <- examination$cohort$estimands %||% NA_character_
+  estimands <- estimands %||% examination$cohort$estimands %||% NA_character_
   alpha <- as.numeric(node$options$alpha %||% 0.05)
   rows <- lapply(selected, function(subject) {
     lapply(estimands, function(estimand) {
@@ -283,7 +285,7 @@
       if (inherits(full_input, "error")) {
         summary_rows[[row_index]] <- .unavailable_conclusion_rows(
           examination, node, contract, "nonestimable",
-          conditionMessage(full_input)
+          conditionMessage(full_input), estimands = estimand
         )
         row_index <- row_index + 1L
         next
@@ -295,7 +297,7 @@
       if (inherits(full_result, "error")) {
         summary_rows[[row_index]] <- .unavailable_conclusion_rows(
           examination, node, contract, "recompute_error",
-          conditionMessage(full_result)
+          conditionMessage(full_result), estimands = estimand
         )
         row_index <- row_index + 1L
         next

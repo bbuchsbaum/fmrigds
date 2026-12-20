@@ -73,9 +73,9 @@ register_nifti_adapter <- function() {
         all(grepl("\\.nii(\\.gz)?$", files, ignore.case = TRUE))
       if (files_ok) return(0.8)
     }
-    beta_files <- if (!is.null(source$beta)) .nifti_normalise_source(source$beta) else NULL
-    se_files <- if (!is.null(source$se)) .nifti_normalise_source(source$se) else NULL
-    t_files <- if (!is.null(source$t)) .nifti_normalise_source(source$t) else NULL
+    beta_files <- if (!is.null(source[["beta"]])) .nifti_normalise_source(source[["beta"]]) else NULL
+    se_files <- if (!is.null(source[["se"]])) .nifti_normalise_source(source[["se"]]) else NULL
+    t_files <- if (!is.null(source[["t"]])) .nifti_normalise_source(source[["t"]]) else NULL
     t_ok <- !is.null(t_files) &&
       length(t_files) > 0L &&
       all(file.exists(t_files)) &&
@@ -114,15 +114,15 @@ register_nifti_adapter <- function() {
     return(.nifti_open_file_vector(files, subjects = axis$subjects, contrasts = axis$contrasts))
   }
   if (is.list(source)) {
-    if (!is.null(source$files)) {
-      files <- .nifti_normalise_source(source$files)
+    if (!is.null(source[["files"]])) {
+      files <- .nifti_normalise_source(source[["files"]])
       if (!length(files)) stop("No NIfTI files found in list", call. = FALSE)
       return(.nifti_open_file_vector(files, subjects = axis$subjects, contrasts = axis$contrasts))
     }
-    files_beta <- if (!is.null(source$beta)) .nifti_normalise_source(source$beta) else NULL
-    files_se <- if (!is.null(source$se)) .nifti_normalise_source(source$se) else NULL
-    files_var <- if (!is.null(source$var)) .nifti_normalise_source(source$var) else NULL
-    if (!is.null(source$t)) {
+    files_beta <- if (!is.null(source[["beta"]])) .nifti_normalise_source(source[["beta"]]) else NULL
+    files_se <- if (!is.null(source[["se"]])) .nifti_normalise_source(source[["se"]]) else NULL
+    files_var <- if (!is.null(source[["var"]])) .nifti_normalise_source(source[["var"]]) else NULL
+    if (!is.null(source[["t"]])) {
       return(.nifti_open_t(source, files_beta, files_se, files_var, axis))
     }
     if (!is.null(files_se) && !is.null(files_var)) {

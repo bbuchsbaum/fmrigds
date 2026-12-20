@@ -2,22 +2,22 @@
 
 .sync_derived <- function(arrays) {
   # se <-> var
-  if (is.null(arrays$se) && !is.null(arrays$var)) {
-    arrays$se <- tryCatch(derive_se(arrays), error = function(e) arrays$se)
+  if (is.null(arrays[["se"]]) && !is.null(arrays[["var"]])) {
+    arrays$se <- tryCatch(derive_se(arrays), error = function(e) arrays[["se"]])
   }
-  if (is.null(arrays$var) && !is.null(arrays$se)) {
-    arrays$var <- tryCatch(derive_var(arrays), error = function(e) arrays$var)
+  if (is.null(arrays[["var"]]) && !is.null(arrays[["se"]])) {
+    arrays$var <- tryCatch(derive_var(arrays), error = function(e) arrays[["var"]])
   }
   # t from beta/var
-  if (is.null(arrays$t) && all(c("beta", "var") %in% names(arrays))) {
-    arrays$t <- tryCatch(derive_t(arrays), error = function(e) arrays$t)
+  if (is.null(arrays[["t"]]) && all(c("beta", "var") %in% names(arrays))) {
+    arrays$t <- tryCatch(derive_t(arrays), error = function(e) arrays[["t"]])
   }
   # z/p from available stats
-  if (is.null(arrays$z)) {
-    arrays$z <- tryCatch(derive_z(arrays), error = function(e) arrays$z)
+  if (is.null(arrays[["z"]])) {
+    arrays$z <- tryCatch(derive_z(arrays), error = function(e) arrays[["z"]])
   }
-  if (is.null(arrays$p)) {
-    arrays$p <- tryCatch(derive_p(arrays), error = function(e) arrays$p)
+  if (is.null(arrays[["p"]])) {
+    arrays$p <- tryCatch(derive_p(arrays), error = function(e) arrays[["p"]])
   }
   arrays
 }
@@ -35,8 +35,8 @@
 .reset_after_transform <- function(arrays, propagated, had_stats = FALSE) {
   arrays <- arrays[intersect(propagated, names(arrays))]
   arrays <- Filter(Negate(is.null), arrays)
-  if (isTRUE(had_stats) && is.null(arrays$df) && all(c("beta", "var") %in% names(arrays))) {
-    arrays$z <- arrays$beta / sqrt(arrays$var)
+  if (isTRUE(had_stats) && is.null(arrays[["df"]]) && all(c("beta", "var") %in% names(arrays))) {
+    arrays$z <- arrays[["beta"]] / sqrt(arrays[["var"]])
   }
   .sync_derived(arrays)
 }

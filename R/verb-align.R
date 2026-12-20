@@ -16,10 +16,7 @@ align <- function(x, family) {
     family
   }
 
-  existing <- plan$meta$map_families %||% list()
-  if (is.null(existing[[fam$name]])) {
-    plan <- register_map(plan, fam, overwrite = FALSE)
-  }
+  plan <- register_map(plan, fam, overwrite = TRUE)
 
   add_op(plan, op_align_to_group(family = fam, family_name = fam$name))
 }

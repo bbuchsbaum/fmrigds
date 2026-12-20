@@ -53,7 +53,9 @@ register_memory_adapter <- function() {
       maps = x$metadata$map_families %||% list(),
       metadata = x$metadata,
       columns = list(),
-      col_data = x$col_data
+      col_data = x$col_data,
+      row_data = x$row_data,
+      contrast_data = contrast_data(x)
     )
     return(probe_contract(out))
   }

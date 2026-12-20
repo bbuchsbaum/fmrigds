@@ -606,7 +606,10 @@
     out[[name]] <- state$quality_data[subjects, name]
   }
   out$coverage_fraction <- vapply(subjects, function(subject) {
-    min(contrast_data$coverage_fraction[contrast_data$subject == subject], na.rm = TRUE)
+    {
+      vals <- contrast_data$coverage_fraction[contrast_data$subject == subject]
+      if (any(is.finite(vals))) min(vals, na.rm = TRUE) else NA_real_
+    }
   }, numeric(1))
   out$surprise_score <- vapply(subjects, function(subject) {
     .safe_max(contrast_data$surprise_energy[contrast_data$subject == subject])

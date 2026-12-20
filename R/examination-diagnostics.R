@@ -181,7 +181,9 @@
     if (direction != 0) {
       sign_agreement[b] <- sum(w[valid] * (sign(y[valid]) == direction)) / W
     }
+    min_obs_re <- as.integer(opts$min_subjects %||% 2L)
     for (i in which(valid)) {
+      if (coverage[b] - 1L < min_obs_re) next
       W_minus <- W - w[i]
       if (!is.finite(W_minus) || W_minus <= tolerance$degeneracy) next
       mu_minus <- (sum_wy - w[i] * y[i]) / W_minus
@@ -189,7 +191,7 @@
       var_minus <- 1 / W_minus
       if (inference != "wald") {
         df_minus <- coverage[b] - 2L
-        if (df_minus <= 0L || coverage[b] - 1L < (opts$min_subjects %||% 2L)) next
+        if (df_minus <= 0L) next
         keep <- valid
         keep[i] <- FALSE
         scale <- sum(w[keep] * (y[keep] - mu_minus)^2) / df_minus
@@ -323,7 +325,8 @@
     yv <- y[valid]
     tau2 <- if (is_random) fit$tau2[b] else 0
     if (is_random && (!is.finite(tau2) || tau2 < 0)) next
-    wv <- if (is_ols) rep(1, length(yv)) else 1 / (var[valid, b] + tau2)
+    eps <- opts$eps %||% 1e-12
+    wv <- if (is_ols) rep(1, length(yv)) else 1 / (pmax(var[valid, b], eps) + tau2)
     G <- crossprod(Xv * sqrt(wv))
     A <- .diagnostic_inverse(G)
     if (is.null(A)) {

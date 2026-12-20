@@ -224,6 +224,7 @@
   options <- .validate_registered_reducer_options(
     reducer, options %||% list()
   )
+  eps <- options$eps %||% 1e-12
   full_stat_re_reg <- NULL
   if (!identical(reducer$name, "meta:re") && n_selected) {
     # The full-data standard errors do not depend on the deleted subject.
@@ -232,7 +233,7 @@
       tau2 <- full_fit$tau2[b]
       valid <- is.finite(beta[, b]) & is.finite(var[, b]) & var[, b] > 0
       if (!is.finite(tau2) || sum(valid) < ncol(X)) return(rep(NA_real_, n_estimand))
-      w <- 1 / (var[valid, b] + tau2)
+      w <- 1 / (pmax(var[valid, b], eps) + tau2)
       A <- .diagnostic_inverse(crossprod(X[valid, , drop = FALSE] * sqrt(w)))
       if (is.null(A)) return(rep(NA_real_, n_estimand))
       rowSums((estimands %*% A) * estimands)
@@ -277,7 +278,7 @@
         tau2 <- deleted$tau2[b]
         valid <- is.finite(beta[keep, b]) & is.finite(var[keep, b]) & var[keep, b] > 0
         if (!is.finite(tau2) || sum(valid) < ncol(X_minus)) next
-        w <- 1 / (var[keep, b][valid] + tau2)
+        w <- 1 / (pmax(var[keep, b][valid], eps) + tau2)
         Xm <- X_minus[valid, , drop = FALSE]
         A <- .diagnostic_inverse(crossprod(Xm * sqrt(w)))
         if (is.null(A)) next

@@ -11,21 +11,20 @@ write_gds_h5 <- function(gds,
   .h5_assert_writable_space(gds$space)
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
   h5 <- hdf5r::H5File$new(file, mode = "w")
-  on.exit(h5$close())
+  on.exit(h5$close(), add = TRUE, after = FALSE)
 
   g <- h5$create_group("gds")
-  on.exit(g$close(), add = TRUE)
+  on.exit(g$close(), add = TRUE, after = FALSE)
   # Write a small version stamp for validators/readers
   g$create_dataset("version", "gds-h5/0.1")
 
   axes <- g$create_group("axes")
-  on.exit(axes$close(), add = TRUE)
+  on.exit(axes$close(), add = TRUE, after = FALSE)
   axes$create_dataset("subjects", gds$subjects)
   axes$create_dataset("contrasts", gds$contrasts)
 
   if (!is.null(gds$col_data) && nrow(gds$col_data) && ncol(gds$col_data)) {
     cd <- gds$col_data
-    if (is.null(rownames(cd))) rownames(cd) <- gds$subjects
     .write_h5_axis_table(axes, "subjects_table", cd[gds$subjects, , drop = FALSE])
   }
 
@@ -37,16 +36,15 @@ write_gds_h5 <- function(gds,
 
   kdata <- contrast_data(gds)
   if (!is.null(kdata) && nrow(kdata) && ncol(kdata)) {
-    if (is.null(rownames(kdata))) rownames(kdata) <- gds$contrasts
     .write_h5_axis_table(axes, "contrasts_table", kdata[gds$contrasts, , drop = FALSE])
   }
 
   space_group <- g$create_group("space")
-  on.exit(space_group$close(), add = TRUE)
+  on.exit(space_group$close(), add = TRUE, after = FALSE)
   space_group$create_attr("type", gds$space$type)
   if (inherits(gds$space, "space_voxel")) {
     voxel_group <- space_group$create_group("voxel")
-    on.exit(voxel_group$close(), add = TRUE)
+    on.exit(voxel_group$close(), add = TRUE, after = FALSE)
     voxel_group$create_dataset("dim", gds$space$dim)
     voxel_group$create_dataset("affine", gds$space$affine)
     has_mask_idx <- !is.null(gds$space$mask_idx)
@@ -59,18 +57,18 @@ write_gds_h5 <- function(gds,
   }
   if (inherits(gds$space, "space_parcels")) {
     parcel_group <- space_group$create_group("parcels")
-    on.exit(parcel_group$close(), add = TRUE)
+    on.exit(parcel_group$close(), add = TRUE, after = FALSE)
     parcel_group$create_dataset("labels", gds$space$labels)
   }
   if (inherits(gds$space, "space_sample_labels")) {
     sl_group <- space_group$create_group("sample_labels")
-    on.exit(sl_group$close(), add = TRUE)
+    on.exit(sl_group$close(), add = TRUE, after = FALSE)
     sl_labels <- gds$space$labels %||% seq_len(dim(assays(gds)[[1]])[1])
     sl_group$create_dataset("labels", sl_labels)
   }
 
   assays_group <- g$create_group("assays")
-  on.exit(assays_group$close(), add = TRUE)
+  on.exit(assays_group$close(), add = TRUE, after = FALSE)
   dims <- dim(assays(gds)[[1]])
   chunk <- c(min(1024, dims[1]), 1, 1)
   for (name in names(assays(gds))) {
@@ -79,7 +77,7 @@ write_gds_h5 <- function(gds,
   }
 
   metadata_group <- g$create_group("metadata")
-  on.exit(metadata_group$close(), add = TRUE)
+  on.exit(metadata_group$close(), add = TRUE, after = FALSE)
   metadata <- gds$metadata
   if (isTRUE(attr(gds$assays[["var"]], "synthetic_unit_variance"))) metadata$synthetic_var <- TRUE
   meta_json <- jsonlite::toJSON(.serialize_metadata(metadata), auto_unbox = TRUE, null = "null")
@@ -87,18 +85,27 @@ write_gds_h5 <- function(gds,
   metadata_group$create_dataset("synthetic_var", as.integer(isTRUE(metadata$synthetic_var)))
 
   prov_group <- g$create_group("provenance")
-  on.exit(prov_group$close(), add = TRUE)
+  on.exit(prov_group$close(), add = TRUE, after = FALSE)
   log_entries <- as.character(gds$metadata$provenance$log %||% character())
   .h5_create_character_dataset(prov_group, "log", log_entries)
 
   families <- gds$metadata$map_families %||% list()
   if (length(families)) {
     align_group <- g$create_group("alignments")
-    on.exit(align_group$close(), add = TRUE)
+    on.exit(align_group$close(), add = TRUE, after = FALSE)
     for (nm in names(families)) {
       fam_group <- align_group$create_group(nm)
-      serialized <- .serialize_map_family_lines(families[[nm]])
-      fam_group$create_dataset("serialized", serialized)
+      fam_json <- tryCatch(
+        jsonlite::toJSON(.serialize_map_families(stats::setNames(list(families[[nm]]), nm))[[1L]],
+                         auto_unbox = TRUE, digits = NA, null = "null"),
+        error = function(e) NULL
+      )
+      if (!is.null(fam_json)) {
+        fam_group$create_dataset("json", as.character(fam_json))
+      } else {
+        serialized <- .serialize_map_family_lines(families[[nm]])
+        fam_group$create_dataset("serialized", serialized)
+      }
       fam_group$close()
     }
   }

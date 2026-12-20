@@ -403,19 +403,37 @@ register_nftab_adapter <- function() {
 #' Extract subject-level covariates from the design table
 #' @keywords internal
 .nftab_extract_col_data <- function(design, subjects, subject_col) {
-  # Keep only columns that have one unique value per subject
+  # Keep only columns that have at most one unique value per subject,
+  # preserving factor levels/classes and allowing NA subject values.
   non_axis <- setdiff(names(design), subject_col)
   col_data <- data.frame(row.names = subjects)
+  subj_vec <- as.character(design[[subject_col]])
 
   for (col in non_axis) {
-    vals <- tapply(design[[col]], design[[subject_col]], function(v) {
-      uv <- unique(v)
-      if (length(uv) == 1L) uv else NA
-    }, simplify = TRUE)
-    vals <- as.vector(vals[subjects])
-    # Only include if all subjects have a unique value
-    if (!anyNA(vals)) {
-      col_data[[col]] <- vals
+    src <- design[[col]]
+    consistent <- TRUE
+    idx_first <- integer(length(subjects))
+    for (i in seq_along(subjects)) {
+      rows <- which(subj_vec == subjects[i])
+      if (!length(rows)) {
+        idx_first[i] <- NA_integer_
+        next
+      }
+      vals_i <- src[rows]
+      u_non_na <- unique(vals_i[!is.na(vals_i)])
+      if (length(u_non_na) > 1L) {
+        consistent <- FALSE
+        break
+      }
+      if (length(u_non_na) == 1L) {
+        idx_first[i] <- rows[which(!is.na(vals_i))[1L]]
+      } else {
+        idx_first[i] <- rows[1L]
+      }
+    }
+    if (consistent) {
+      out_col <- src[idx_first]
+      col_data[[col]] <- out_col
     }
   }
 

@@ -102,6 +102,7 @@ as_gds.NeuroVol <- function(x,
   dots <- list(...)
   meta <- dots$metadata %||% list()
   meta$synthetic_var <- TRUE
+  if (is.null(meta$sample_labels_synthetic)) meta$sample_labels_synthetic <- TRUE
   dots$metadata <- NULL
   do.call(new_gds, c(list(assays = assays, metadata = meta), dots))
 }
@@ -226,9 +227,13 @@ as_gds.NeuroVec <- function(x,
     n_con <- n_vols
   }
 
-  # Handle masking - use first volume to determine mask
-  first_vol <- arr[, , , 1]
-  mask_result <- .resolve_neuroim_mask(first_vol, mask, vdim, nspace)
+  # Handle masking - union of non-zero voxels across ALL volumes when mask = NULL
+  mask_ref <- if (is.null(mask)) {
+    apply(arr != 0, 1:3, any, na.rm = TRUE)
+  } else {
+    array(arr[, , , 1, drop = FALSE], dim = vdim)
+  }
+  mask_result <- .resolve_neuroim_mask(mask_ref, mask, vdim, nspace)
   mask_idx <- mask_result$mask_idx
   storage <- mask_result$storage
 
@@ -239,7 +244,7 @@ as_gds.NeuroVec <- function(x,
   beta_arr <- array(NA_real_, dim = c(n_samples, n_subj, n_con))
 
   for (i in seq_len(n_vols)) {
-    vol_data <- arr[, , , i]
+    vol_data <- array(arr[, , , i, drop = FALSE], dim = vdim)
     if (storage == "packed") {
       vec <- vol_data[mask_idx]
     } else {
@@ -381,17 +386,6 @@ gds_from_neurovols <- function(beta,
   vdim <- dim(as.array(first_vol))
   nspace <- neuroim2::space(first_vol)
 
-  # Handle masking
-  mask_result <- .resolve_neuroim_mask(as.array(first_vol), mask, vdim, nspace)
-  mask_idx <- mask_result$mask_idx
-  storage <- mask_result$storage
-
-  n_samples <- if (storage == "packed") length(mask_idx) else prod(vdim)
-
-  # Build arrays
-  beta_arr <- array(NA_real_, dim = c(n_samples, n_subj, 1L))
-  var_arr <- array(NA_real_, dim = c(n_samples, n_subj, 1L))
-
   if (anyDuplicated(subjects)) {
     stop("'beta' names (subject IDs) must be unique", call. = FALSE)
   }
@@ -402,11 +396,29 @@ gds_from_neurovols <- function(beta,
     if (has_se) .check_neuroim_grid(se[[subj]], vdim, ref_affine, paste0("se '", subj, "'"))
   }
 
+  # Handle masking - union of non-zero voxels across all subjects when mask = NULL
+  beta_arrays <- lapply(subjects, function(s) as.array(beta[[s]]))
+  names(beta_arrays) <- subjects
+  mask_ref <- if (is.null(mask)) {
+    Reduce(`|`, lapply(beta_arrays, function(a) !is.na(a) & a != 0))
+  } else {
+    beta_arrays[[1L]]
+  }
+  mask_result <- .resolve_neuroim_mask(mask_ref, mask, vdim, nspace)
+  mask_idx <- mask_result$mask_idx
+  storage <- mask_result$storage
+
+  n_samples <- if (storage == "packed") length(mask_idx) else prod(vdim)
+
+  # Build arrays
+  beta_arr <- array(NA_real_, dim = c(n_samples, n_subj, 1L))
+  var_arr <- array(NA_real_, dim = c(n_samples, n_subj, 1L))
+
   for (j in seq_len(n_subj)) {
     subj <- subjects[j]
 
     # Beta
-    vol_data <- as.array(beta[[subj]])
+    vol_data <- beta_arrays[[subj]]
     if (storage == "packed") {
       beta_arr[, j, 1] <- vol_data[mask_idx]
     } else {
@@ -451,6 +463,7 @@ gds_from_neurovols <- function(beta,
   dots <- list(...)
   meta <- dots$metadata %||% list()
   if (synthetic_var) meta$synthetic_var <- TRUE
+  if (is.null(meta$sample_labels_synthetic)) meta$sample_labels_synthetic <- TRUE
   dots$metadata <- NULL
 
   do.call(new_gds, c(list(
@@ -551,7 +564,8 @@ gds_from_neurovol_nested <- function(beta,
   if (inherits(first_elem, "NeuroVol") && !is_nested_list) {
     return(gds_from_neurovols(beta, var = var, se = se,
                                contrast = contrasts %||% "contrast1",
-                               mask = mask, col_data = col_data, ...))
+                               mask = mask, col_data = col_data,
+                               metadata = metadata, ...))
   }
 
   # Determine contrasts
@@ -586,31 +600,16 @@ gds_from_neurovol_nested <- function(beta,
     metadata$synthetic_var <- TRUE
   }
 
-  # Get dimensions from first volume
+  # Get dimensions from first volume (preserve singleton spatial dims)
   if (is_neurovec_input) {
-    first_vol_arr <- as.array(first_elem)[, , , 1]
+    vdim <- as.integer(dim(first_elem)[1:3])
+    nspace <- neuroim2::space(first_elem)
+    first_vol_arr <- array(as.array(first_elem)[, , , 1, drop = FALSE], dim = vdim)
   } else {
     first_vol_arr <- as.array(first_elem[[1]])
-  }
-  vdim <- dim(first_vol_arr)
-
-  # Get space from first element
-  if (is_neurovec_input) {
-    nspace <- neuroim2::space(first_elem)
-  } else {
+    vdim <- as.integer(dim(first_vol_arr))
     nspace <- neuroim2::space(first_elem[[1]])
   }
-
-  # Handle masking
-  mask_result <- .resolve_neuroim_mask(first_vol_arr, mask, vdim, nspace)
-  mask_idx <- mask_result$mask_idx
-  storage <- mask_result$storage
-
-  n_samples <- if (storage == "packed") length(mask_idx) else prod(vdim)
-
-  # Build arrays: [samples x subjects x contrasts]
-  beta_arr <- array(NA_real_, dim = c(n_samples, n_subj, n_con))
-  var_arr <- array(NA_real_, dim = c(n_samples, n_subj, n_con))
 
   if (anyDuplicated(subjects)) {
     stop("'beta' names (subject IDs) must be unique", call. = FALSE)
@@ -637,7 +636,9 @@ gds_from_neurovol_nested <- function(beta,
     }
   }
 
-  # Extract data
+  # Validate grids and cache converted beta arrays once per subject
+  beta_cache <- vector("list", n_subj)
+  names(beta_cache) <- subjects
   for (j in seq_len(n_subj)) {
     subj <- subjects[j]
     beta_subj <- beta[[subj]]
@@ -646,15 +647,61 @@ gds_from_neurovol_nested <- function(beta,
     check_elem(beta_subj, "beta", subj)
     if (has_var) check_elem(var_subj, "var", subj)
     if (has_se) check_elem(se_subj, "se", subj)
+    if (is_neurovec_input) {
+      beta_cache[[subj]] <- as.array(beta_subj)
+    } else {
+      beta_cache[[subj]] <- lapply(contrasts, function(con) as.array(beta_subj[[con]]))
+      names(beta_cache[[subj]]) <- contrasts
+    }
+  }
+
+  # Handle masking - union of non-zero voxels across ALL subjects & contrasts when mask = NULL
+  mask_ref <- if (is.null(mask)) {
+    nz <- array(FALSE, dim = vdim)
+    for (subj in subjects) {
+      if (is_neurovec_input) {
+        ba <- beta_cache[[subj]]
+        for (k in seq_len(n_con)) {
+          vk <- array(ba[, , , k, drop = FALSE], dim = vdim)
+          nz <- nz | (!is.na(vk) & vk != 0)
+        }
+      } else {
+        for (con in contrasts) {
+          vk <- beta_cache[[subj]][[con]]
+          nz <- nz | (!is.na(vk) & vk != 0)
+        }
+      }
+    }
+    nz
+  } else {
+    first_vol_arr
+  }
+  mask_result <- .resolve_neuroim_mask(mask_ref, mask, vdim, nspace)
+  mask_idx <- mask_result$mask_idx
+  storage <- mask_result$storage
+
+  n_samples <- if (storage == "packed") length(mask_idx) else prod(vdim)
+
+  # Build arrays: [samples x subjects x contrasts]
+  beta_arr <- array(NA_real_, dim = c(n_samples, n_subj, n_con))
+  var_arr <- array(NA_real_, dim = c(n_samples, n_subj, n_con))
+
+  # Extract data (hoisting as.array() outside contrast loop for NeuroVecs)
+  for (j in seq_len(n_subj)) {
+    subj <- subjects[j]
+    var_arr_subj <- if (has_var && is_neurovec_input) as.array(var[[subj]]) else NULL
+    se_arr_subj <- if (has_se && is_neurovec_input) as.array(se[[subj]]) else NULL
+    var_subj <- if (has_var) var[[subj]] else NULL
+    se_subj <- if (has_se) se[[subj]] else NULL
 
     for (k in seq_len(n_con)) {
       con <- contrasts[k]
 
       # Get beta volume data
       if (is_neurovec_input) {
-        vol_data <- as.array(beta_subj)[, , , k]
+        vol_data <- array(beta_cache[[subj]][, , , k, drop = FALSE], dim = vdim)
       } else {
-        vol_data <- as.array(beta_subj[[con]])
+        vol_data <- beta_cache[[subj]][[con]]
       }
 
       # Pack if needed
@@ -667,7 +714,7 @@ gds_from_neurovol_nested <- function(beta,
       # Get variance/SE
       if (has_var) {
         if (is_neurovec_input) {
-          vol_data <- as.array(var_subj)[, , , k]
+          vol_data <- array(var_arr_subj[, , , k, drop = FALSE], dim = vdim)
         } else {
           vol_data <- as.array(var_subj[[con]])
         }
@@ -678,7 +725,7 @@ gds_from_neurovol_nested <- function(beta,
         }
       } else if (has_se) {
         if (is_neurovec_input) {
-          vol_data <- as.array(se_subj)[, , , k]
+          vol_data <- array(se_arr_subj[, , , k, drop = FALSE], dim = vdim)
         } else {
           vol_data <- as.array(se_subj[[con]])
         }
@@ -703,6 +750,7 @@ gds_from_neurovol_nested <- function(beta,
   )
 
   if (synthetic_var) attr(var_arr, "synthetic_unit_variance") <- TRUE
+  if (is.null(metadata$sample_labels_synthetic)) metadata$sample_labels_synthetic <- TRUE
 
   new_gds(
     assays = list(beta = beta_arr, var = var_arr),
@@ -845,12 +893,11 @@ as_neurovol_list <- function(x,
   n_subj <- dims[2]
   n_con <- dims[3]
 
-  if (n_subj == 1 && n_con == 1) {
-    # Single subject, single contrast: return a single NeuroVol in a list
+  if (n_subj == 1 && n_con == 1 && isTRUE(drop_dim)) {
+    # Single subject, single contrast with drop_dim = TRUE: flat 1-element list
     result <- list(unpack_vol(arr[, 1, 1]))
-    names(result) <- subj_ids[1]
+    names(result) <- if (identical(by, "contrast")) con_ids[1] else subj_ids[1]
     return(result)
-
   }
 
   if (by == "subject") {

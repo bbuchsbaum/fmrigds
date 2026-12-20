@@ -250,9 +250,9 @@ image_catalog <- function(root,
     }
   }
 
-  # Ensure absolute paths and sort
+  # Ensure absolute paths, exclude directories, and sort
   files <- normalizePath(files, winslash = "/", mustWork = FALSE)
-  files <- files[file.exists(files)]
+  files <- files[file.exists(files) & !dir.exists(files)]
   sort(files)
 }
 
@@ -489,7 +489,7 @@ join_meta <- function(catalog,
   )
 
   # Restore original row order
-  new_meta <- new_meta[match(orig_files, new_meta$file), ]
+  new_meta <- new_meta[match(orig_files, new_meta$file), , drop = FALSE]
   rownames(new_meta) <- NULL
 
   catalog$metadata <- new_meta
@@ -851,7 +851,7 @@ write_catalog <- function(catalog, file) {
     files = catalog$files
   )
 
-  jsonlite::write_json(data, file, auto_unbox = TRUE, pretty = TRUE)
+  jsonlite::write_json(data, file, auto_unbox = TRUE, pretty = TRUE, na = "null")
   invisible(file)
 }
 
@@ -889,15 +889,39 @@ read_catalog <- function(file) {
 
   data <- jsonlite::read_json(file, simplifyVector = TRUE)
 
-  # Reconstruct metadata data.frame
-  metadata <- as.data.frame(data$metadata, stringsAsFactors = FALSE)
+  files <- if (is.null(data$files) || !length(data$files)) {
+    character(0)
+  } else {
+    as.character(unlist(data$files, use.names = FALSE))
+  }
+
+  # Reconstruct metadata data.frame safely for 0-file, 1-file, or NA-containing catalogs
+  raw_meta <- data$metadata
+  n_files <- length(files)
+  if (is.null(raw_meta) || !length(raw_meta)) {
+    metadata <- data.frame(
+      file = files,
+      basename = basename(files),
+      relpath = files,
+      stringsAsFactors = FALSE
+    )
+  } else {
+    cols <- lapply(raw_meta, function(col) {
+      if (is.null(col)) return(rep(NA, n_files))
+      if (is.list(col)) {
+        col <- vapply(col, function(el) if (is.null(el)) NA_character_ else as.character(el)[1L], character(1))
+      }
+      if (length(col) == 0L) rep(NA, n_files) else col
+    })
+    metadata <- as.data.frame(cols, stringsAsFactors = FALSE)
+  }
 
   # Handle NULL assay_map
   assay_map <- data$assay_map
   if (is.null(assay_map)) assay_map <- list()
 
   new_image_catalog(
-    files = data$files,
+    files = files,
     metadata = metadata,
     root_dir = data$root_dir,
     pattern = data$pattern,
@@ -1129,10 +1153,13 @@ as_gds.image_catalog <- function(x, mask = NULL, ...) {
   }
 
   # Build plan
+  dots <- list(...)
+  has_explicit_col_data <- "col_data" %in% names(dots) && !is.null(dots$col_data)
   plan <- gds(src, format = "nifti", mask = mask, ...)
 
-  # Attach col_data from catalog metadata if subject column exists
-  if (use_catalog_subjects) {
+  # Attach col_data from catalog metadata if subject column exists and caller
+  # did not already supply explicit col_data.
+  if (use_catalog_subjects && !has_explicit_col_data) {
     beta_meta <- x$metadata[assay_idx$beta, , drop = FALSE]
     subject_meta <- beta_meta
     rownames(subject_meta) <- as.character(subject_meta$subject)

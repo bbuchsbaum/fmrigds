@@ -508,7 +508,7 @@ as_fmri_frame.gds <- function(
   } else if (inherits(space(x), "space_voxel")) {
     paste0("voxel-", .gds_voxel_support(space(x), n_features))
   } else {
-    sample_labels(x)
+    sample_labels(x) %||% as.character(seq_len(n_features))
   }
   if (length(feature_ids) != nrow(feature_data)) {
     stop("GDS sample metadata does not align with the feature axis.", call. = FALSE)

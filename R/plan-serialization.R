@@ -335,9 +335,16 @@ load_plan <- function(file, trusted = FALSE) {
   op <- node$op
   if (op == "subset_axis") {
     out <- list(op = op)
-    if (!.is_empty_json_field(node$sample %||% NULL)) out$sample <- node$sample
-    if (!.is_empty_json_field(node$subject %||% NULL)) out$subject <- node$subject
-    if (!.is_empty_json_field(node$contrast %||% NULL)) out$contrast <- node$contrast
+    for (axis in c("sample", "subject", "contrast")) {
+      val <- node[[axis]] %||% NULL
+      if (!is.null(val)) {
+        out[[axis]] <- if (length(val) == 0L) {
+          list(kind = "empty_subset", mode = typeof(val))
+        } else {
+          val
+        }
+      }
+    }
     return(finish(out))
   }
   if (op == "derive") {
@@ -402,7 +409,17 @@ load_plan <- function(file, trusted = FALSE) {
   op <- node$op
   if (op == "subset_axis") {
     args <- node[names(node) != "op"]
-    args <- lapply(args, function(x) if (.is_empty_json_field(x)) NULL else x)
+    args <- lapply(args, function(x) {
+      if (is.list(x) && identical(x$kind, "empty_subset")) {
+        return(switch(x$mode %||% "integer",
+          character = character(0),
+          logical = logical(0),
+          double = numeric(0),
+          integer(0)
+        ))
+      }
+      if (.is_empty_json_field(x)) NULL else x
+    })
     return(finish(do.call(op_subset_axis, args)))
   }
   if (op == "derive") {
@@ -458,7 +475,12 @@ load_plan <- function(file, trusted = FALSE) {
     return(list(kind = "space_sample_labels", labels = x$labels))
   }
   if (inherits(x, "space_parcels")) {
-    return(list(kind = "space_parcels", labels = x$labels, lookup = x$lookup %||% NULL))
+    lookup_ser <- if (is.data.frame(x$lookup)) {
+      list(kind = "data_frame", value = .serialize_data_frame(x$lookup))
+    } else {
+      x$lookup %||% NULL
+    }
+    return(list(kind = "space_parcels", labels = x$labels, lookup = lookup_ser))
   }
   if (inherits(x, "space_voxel")) {
     return(list(
@@ -480,7 +502,11 @@ load_plan <- function(file, trusted = FALSE) {
     return(space_sample_labels(as.character(unlist(x$labels, use.names = FALSE))))
   }
   if (identical(kind, "space_parcels")) {
-    return(space_parcels(as.character(unlist(x$labels, use.names = FALSE)), lookup = x$lookup %||% NULL))
+    lookup <- x$lookup %||% NULL
+    if (is.list(lookup) && identical(lookup$kind, "data_frame")) {
+      lookup <- .deserialize_data_frame(lookup$value)
+    }
+    return(space_parcels(as.character(unlist(x$labels, use.names = FALSE)), lookup = lookup))
   }
   if (identical(kind, "space_voxel")) {
     affine <- if (is.list(x$affine) && !is.null(x$affine$nrow)) .matrix_from_json(x$affine) else .json_to_matrix(x$affine, ncol = 4L)
@@ -619,7 +645,10 @@ load_plan <- function(file, trusted = FALSE) {
     contrasts = probe$contrasts %||% NULL,
     space = .serialize_space(probe$space %||% NULL),
     maps = .serialize_map_families(probe$maps %||% list()),
-    metadata = .serialize_metadata(probe$metadata %||% list()),
+    metadata = tryCatch(
+      list(kind = "typed_metadata", value = .serialize_plan_value(probe$metadata %||% list(), "probe metadata")),
+      error = function(e) .serialize_metadata(probe$metadata %||% list())
+    ),
     columns = probe$columns %||% list(),
     col_data = .serialize_data_frame(probe$col_data %||% NULL),
     row_data = .serialize_data_frame(probe$row_data %||% NULL),
@@ -656,7 +685,11 @@ load_plan <- function(file, trusted = FALSE) {
     contrasts = if (is.null(probe$contrasts)) NULL else as.character(unlist(probe$contrasts, use.names = FALSE)),
     space = .deserialize_space(probe$space %||% NULL),
     maps = .deserialize_map_families(probe$maps %||% list(), trusted),
-    metadata = probe$metadata %||% list(),
+    metadata = if (is.list(probe$metadata) && identical(probe$metadata$kind, "typed_metadata")) {
+      .deserialize_plan_value(probe$metadata$value, trusted)
+    } else {
+      probe$metadata %||% list()
+    },
     columns = probe$columns %||% list(),
     col_data = .deserialize_data_frame(probe$col_data %||% NULL, trusted),
     row_data = .deserialize_data_frame(probe$row_data %||% NULL, trusted),

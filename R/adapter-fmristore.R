@@ -186,14 +186,17 @@ register_fmristore_adapter <- function() {
           grp_path <- paste0("/scans/", u)
           ds_path <- .h5_first_dataset_in_group(h5, grp_path)
           if (is.na(ds_path)) next
-          ds <- h5$open(ds_path); on.exit(ds$close(), add = TRUE)
+          ds <- h5$open(ds_path)
           dm_try <- tryCatch(as.integer(ds$dims), error = function(e) NULL)
+          ds$close()
           if (!is.null(dm_try) && length(dm_try) == 2L) return(dm_try)
         }
       }
       if (.h5_safe_exists(h5, "/data")) {
-        ds <- h5$open("/data"); on.exit(ds$close(), add = TRUE)
-        return(as.integer(ds$dims))
+        ds <- h5$open("/data")
+        dm <- as.integer(ds$dims)
+        ds$close()
+        return(dm)
       }
       stop("Parcellated: no 2D cluster x time matrix found under /scans or /data", call. = FALSE)
     }
@@ -391,13 +394,17 @@ register_fmristore_adapter <- function() {
   on.exit(data_grp$close(), add = TRUE)
   entries <- data_grp$ls()
   dnames <- if (is.data.frame(entries)) entries$name else entries
-  # Build canon assay list based on suffixes
-  base_labels <- labels
+  # Build canon assay list based on suffixes (sanitised to match .fmri_read)
+  base_labels <- vapply(labels, .sanitize_label, character(1), USE.NAMES = FALSE)
   assays <- character(0)
   # Always support beta
   assays <- unique(c(assays, "beta"))
-  if (any(paste0(base_labels, "_var") %in% dnames)) assays <- unique(c(assays, "var"))
-  if (any(paste0(base_labels, "_stderr") %in% dnames)) assays <- unique(c(assays, "se"))
+  if (any(paste0(base_labels, "_var") %in% dnames) || any(paste0(labels, "_var") %in% dnames)) {
+    assays <- unique(c(assays, "var"))
+  }
+  if (any(paste0(base_labels, "_stderr") %in% dnames) || any(paste0(labels, "_stderr") %in% dnames)) {
+    assays <- unique(c(assays, "se"))
+  }
 
   dims <- gds_dims(sample = length(mask_idx), subject = length(handle$paths), contrast = length(labels))
   subjects <- basename(handle$paths)
@@ -519,14 +526,16 @@ register_fmristore_adapter <- function() {
     }
 
     out <- list()
+    has_scans <- .h5_safe_exists(h5, "/scans")
     for (assay_name in assays) {
       arr <- array(NA_real_, dim = c(n_i, n_s, n_c))
       for (s in seq_len(n_s)) {
-        h5s <- h5
-        if (!.h5_safe_exists(h5s, "/scans") && s != 1 && length(handle$paths) >= s) {
-          h5s <- hdf5r::H5File$new(handle$paths[[s]], mode = "r"); on.exit(h5s$close(), add = TRUE)
-        }
-        mat <- read_subject_matrix(h5s, if (.h5_safe_exists(h5, "/scans")) subjects[[s]] else NULL, assay = assay_name)
+        opened_extra <- !has_scans && s != 1 && length(handle$paths) >= s
+        h5s <- if (opened_extra) hdf5r::H5File$new(handle$paths[[s]], mode = "r") else h5
+        mat <- tryCatch(
+          read_subject_matrix(h5s, if (has_scans) subjects[[s]] else NULL, assay = assay_name),
+          finally = if (opened_extra) h5s$close()
+        )
         if (is.null(mat)) {
           # No dataset for this assay; leave NA
           next
@@ -592,9 +601,9 @@ register_fmristore_adapter <- function() {
         arr[, s, ] <- mat[samples_idx, , drop = FALSE]
       }
       out$beta <- arr
-      # provide placeholder se to satisfy GDS minimal constraint
-      se_arr <- array(NA_real_, dim = dim(arr))
-      out$se <- se_arr
+      if ("se" %in% assays) {
+        out$se <- array(NA_real_, dim = dim(arr))
+      }
     }
     return(out)
   }
@@ -632,23 +641,23 @@ register_fmristore_adapter <- function() {
     vec[samples_idx]
   }
 
-  out <- list()
-  for (assay_name in assays) {
-    arr <- array(NA_real_, dim = c(n_i, n_s, n_c))
-    for (si in seq_along(subj_idx)) {
-      s <- subj_idx[[si]]
-      # Multi-subject: open each file when reading
-      h5s <- if (s == 1) h5 else hdf5r::H5File$new(handle$paths[[s]], mode = "r")
-      if (s != 1) on.exit(h5s$close(), add = TRUE)
-      for (ki in seq_along(ctr_idx)) {
-        k <- ctr_idx[[ki]]
-        lab <- labels[[k]]
+  out <- lapply(assays, function(.) array(NA_real_, dim = c(n_i, n_s, n_c)))
+  names(out) <- assays
+  for (si in seq_along(subj_idx)) {
+    s <- subj_idx[[si]]
+    opened_extra <- (s != 1)
+    h5s <- if (opened_extra) hdf5r::H5File$new(handle$paths[[s]], mode = "r") else h5
+    tryCatch({
+      for (assay_name in assays) {
         suffix <- switch(assay_name, beta = "", var = "_var", se = "_stderr", stop("Unsupported assay", call. = FALSE))
-        vec <- read_label_vec(h5s, lab, suffix)
-        if (!is.null(vec)) arr[, si, ki] <- vec
+        for (ki in seq_along(ctr_idx)) {
+          k <- ctr_idx[[ki]]
+          lab <- labels[[k]]
+          vec <- read_label_vec(h5s, lab, suffix)
+          if (!is.null(vec)) out[[assay_name]][, si, ki] <- vec
+        }
       }
-    }
-    out[[assay_name]] <- arr
+    }, finally = if (opened_extra) h5s$close())
   }
   out
 }

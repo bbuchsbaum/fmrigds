@@ -103,15 +103,15 @@ register_h5_adapter <- function() {
     parcels = space_parcels(.h5_read_dataset(h5, "/gds/space/parcels/labels")),
     sample_labels = {
       labels <- if (space_group$exists("sample_labels/labels")) {
-        .h5_read_dataset(h5, "/gds/space/sample_labels/labels")
+        as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))
       } else {
-        subjects
+        as.character(seq_len(dims_raw[1]))
       }
       space_sample_labels(labels)
     },
     stop("Unsupported space type in HDF5: ", type, call. = FALSE)
   )
-  metadata <- list(schema_version = schema_num, source_file = handle$path)
+  metadata <- .h5_read_metadata(h5, schema_num, handle$path)
   metadata$synthetic_var <- .h5_synthetic_variance(h5)
   maps <- .h5_read_alignments(h5)
   col_data <- .h5_read_subjects_table(h5, subjects)
@@ -180,6 +180,29 @@ register_h5_adapter <- function() {
 .h5_close <- function(handle) {
   handle$file$close()
   invisible(NULL)
+}
+
+.h5_read_metadata <- function(h5, schema_num, source_path) {
+  meta <- list()
+  if (.h5_safe_exists(h5, "/gds/metadata/json")) {
+    parsed <- tryCatch(
+      jsonlite::fromJSON(as.character(.h5_read_dataset(h5, "/gds/metadata/json")), simplifyVector = TRUE),
+      error = function(e) NULL
+    )
+    if (is.list(parsed)) {
+      meta <- parsed
+    }
+  }
+  if (.h5_safe_exists(h5, "/gds/provenance/log")) {
+    prov_log <- tryCatch(as.character(.h5_read_dataset(h5, "/gds/provenance/log")), error = function(e) character())
+    if (is.null(meta$provenance) || !is.list(meta$provenance)) meta$provenance <- list()
+    if (!length(meta$provenance$log) && length(prov_log)) {
+      meta$provenance$log <- prov_log
+    }
+  }
+  meta$schema_version <- schema_num
+  meta$source_file <- source_path
+  meta
 }
 
 .h5_synthetic_variance <- function(h5) {
