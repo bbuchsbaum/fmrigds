@@ -198,6 +198,7 @@ core_meta_fe_kernel <- function(beta, var, X = NULL, df = NULL, opts = list()) {
   tail <- if (identical(alt, "less")) 1L else if (identical(alt, "greater")) 2L else 0L
   n_eff <- .meta_effective_n(beta, var)
   if (exists("meta_fe_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     out <- meta_fe_cpp(beta, var, min_subj = min_subj, eps = eps, tail = tail)
   } else {
     out <- .colwise_fe(beta, var, eps = eps, alternative = alt, min_subj = min_subj)
@@ -216,6 +217,7 @@ core_meta_re_dl_kernel <- function(beta, var, X = NULL, df = NULL, opts = list()
   n_eff <- .meta_effective_n(beta, var)
   if (identical(tau2_method, "DL") && identical(inference, "wald") &&
       exists("meta_re_dl_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     out <- meta_re_dl_cpp(beta, var, min_subj = min_subj, eps = eps, tail = tail)
   } else {
     out <- .meta_re_r_kernel(
@@ -318,6 +320,7 @@ core_meta_re_reg_dl_kernel <- function(beta,
   min_subj <- opts$min_subjects %||% 2L
   eps <- opts$eps %||% 1e-12
   if (exists("meta_re_reg_dl_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     meta_re_reg_dl_cpp(beta, var, X, min_subj = min_subj, eps = eps)
   } else {
     .meta_re_reg_dl_r(beta, var, X, min_subj = min_subj, eps = eps)
@@ -349,6 +352,7 @@ core_stouffer_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, o
     stop("Stouffer weights must contain one finite number per subject", call. = FALSE)
   }
   if (exists("stouffer_combine_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     return(stouffer_combine_cpp(z, weights = w, min_subj = opts$min_subjects %||% 1L))
   } # nocov end
   .stouffer_fallback(z, weights = w, min_subj = opts$min_subjects %||% 1L)
@@ -362,6 +366,7 @@ core_stouffer_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, o
 
 core_fisher_kernel <- function(beta = NULL, var = NULL, X = NULL, df = NULL, opts = list(), p) {
   if (exists("fisher_combine_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     return(fisher_combine_cpp(p, min_subj = opts$min_subjects %||% 1L))
   } # nocov end
   .validate_combiner_p(p)
@@ -585,6 +590,7 @@ core_perm_onesample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
     return(.add_parametric_p_from_t(res, opts$alternative %||% "two.sided"))
   }
   if (exists("perm_onesample_t_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     res <- perm_onesample_t_cpp(
       beta,
       signs,
@@ -623,6 +629,7 @@ core_perm_twosample_kernel <- function(beta, var = NULL, X = NULL, df = NULL, op
   tail <- .perm_tail_code(opts$alternative %||% "two.sided")
   centered <- .perm_center_columns(beta)
   if (exists("perm_twosample_t_cpp", mode = "function")) { # nocov start
+    .set_threads_from_option()
     # The observed statistic is always computed from the true labelling
     # `group`, never from row 1 of `group_mat`.
     res <- perm_twosample_t_cpp(

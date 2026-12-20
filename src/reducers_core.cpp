@@ -4,6 +4,10 @@
 
 #include <RcppArmadillo.h>
 #include "perm_moments.h"
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
 #ifdef _OPENMP
   #include <omp.h>
 #endif
@@ -14,6 +18,20 @@ using arma::vec;
 using arma::uword;
 
 inline bool finite_(double x) { return std::isfinite(x); }
+
+// Package-local OpenMP thread count: never mutates the process-wide OpenMP
+// default via omp_set_num_threads(), so other packages in the session are
+// unaffected and runtime changes to options(fmrigds.threads) take effect via
+// per-pragma num_threads(...).
+static int g_fmrigds_omp_threads = 2;
+
+int fmrigds_omp_threads() {
+#ifdef _OPENMP
+  return g_fmrigds_omp_threads > 0 ? g_fmrigds_omp_threads : 1;
+#else
+  return 1;
+#endif
+}
 
 // Runtime control of OpenMP threads.
 //
@@ -26,13 +44,108 @@ inline bool finite_(double x) { return std::isfinite(x); }
 // [[Rcpp::export(rng = false)]]
 void set_omp_threads(SEXP n) {
   const int nn = Rf_asInteger(n);
-#ifdef _OPENMP
   if (nn != NA_INTEGER && nn > 0) {
-    omp_set_num_threads(nn);
+    g_fmrigds_omp_threads = nn;
   }
-#else
-  (void)nn; // suppress unused warning when OpenMP is not enabled
-#endif
+}
+
+// Pure-C++, exception-free diagonal-scaled pivoted Cholesky inverse for small
+// symmetric positive-definite matrices. Runs safely inside OpenMP loops without
+// calling LAPACK/BLAS SVD or throwing Armadillo exceptions.
+inline bool inv_spd_pivoted(const arma::mat& G, arma::mat& A, double rel_tol = 1e-12) {
+  const uword p = G.n_rows;
+  if (p == 0 || G.n_cols != p) return false;
+
+  std::vector<double> d(p);
+  for (uword j = 0; j < p; ++j) {
+    const double diag_j = G(j, j);
+    if (!std::isfinite(diag_j) || !(diag_j > 0.0)) return false;
+    d[j] = std::sqrt(diag_j);
+  }
+
+  std::vector<double> C(p * p, 0.0);
+  for (uword i = 0; i < p; ++i) {
+    C[i * p + i] = 1.0;
+    for (uword j = i + 1; j < p; ++j) {
+      const double gij = 0.5 * (G(i, j) + G(j, i));
+      if (!std::isfinite(gij)) return false;
+      const double cij = gij / (d[i] * d[j]);
+      if (!std::isfinite(cij)) return false;
+      C[i * p + j] = cij;
+      C[j * p + i] = cij;
+    }
+  }
+
+  std::vector<uword> piv(p);
+  std::vector<double> diag_rem(p, 1.0);
+  std::vector<double> L(p * p, 0.0);
+  for (uword j = 0; j < p; ++j) piv[j] = j;
+
+  for (uword r = 0; r < p; ++r) {
+    uword q = r;
+    double max_val = diag_rem[r];
+    for (uword j = r + 1; j < p; ++j) {
+      if (diag_rem[j] > max_val) {
+        max_val = diag_rem[j];
+        q = j;
+      }
+    }
+    if (!std::isfinite(max_val) || max_val <= rel_tol) return false;
+
+    if (q != r) {
+      std::swap(piv[r], piv[q]);
+      std::swap(diag_rem[r], diag_rem[q]);
+      for (uword k = 0; k < r; ++k) {
+        std::swap(L[r * p + k], L[q * p + k]);
+      }
+    }
+
+    const double lrr = std::sqrt(diag_rem[r]);
+    if (!std::isfinite(lrr) || !(lrr > 0.0)) return false;
+    L[r * p + r] = lrr;
+
+    for (uword i = r + 1; i < p; ++i) {
+      double s = C[piv[i] * p + piv[r]];
+      for (uword k = 0; k < r; ++k) {
+        s -= L[i * p + k] * L[r * p + k];
+      }
+      const double lir = s / lrr;
+      if (!std::isfinite(lir)) return false;
+      L[i * p + r] = lir;
+      diag_rem[i] -= lir * lir;
+    }
+  }
+
+  // Forward substitution: L * Linv = I
+  std::vector<double> Linv(p * p, 0.0);
+  for (uword j = 0; j < p; ++j) {
+    Linv[j * p + j] = 1.0 / L[j * p + j];
+    for (uword i = j + 1; i < p; ++i) {
+      double s = 0.0;
+      for (uword k = j; k < i; ++k) {
+        s += L[i * p + k] * Linv[k * p + j];
+      }
+      Linv[i * p + j] = -s / L[i * p + i];
+    }
+  }
+
+  // Unpermute and unscale: A(piv[i], piv[j]) = (Linv^T * Linv)(i, j) / (d[piv[i]] * d[piv[j]])
+  A.set_size(p, p);
+  for (uword i = 0; i < p; ++i) {
+    for (uword j = i; j < p; ++j) {
+      double s = 0.0;
+      for (uword k = j; k < p; ++k) {
+        s += Linv[k * p + i] * Linv[k * p + j];
+      }
+      const uword pi = piv[i];
+      const uword pj = piv[j];
+      const double aij = s / (d[pi] * d[pj]);
+      if (!std::isfinite(aij)) return false;
+      A(pi, pj) = aij;
+      A(pj, pi) = aij;
+    }
+  }
+  return true;
 }
 
 // ----- Fixed-Effects meta (beta/var) -----
@@ -45,10 +158,19 @@ Rcpp::List meta_fe_cpp(const arma::mat& beta, const arma::mat& var,
                        const int tail = 0) {
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
   NumericVector mu(B), var_mu(B), se_mu(B), z(B), p(B), Q(B), I2(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double sw = 0.0, wy = 0.0;
@@ -119,10 +241,19 @@ Rcpp::List meta_re_dl_cpp(const arma::mat& beta, const arma::mat& var,
                           const int tail = 0) {
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
   NumericVector mu(B), var_mu(B), se_mu(B), z(B), p(B), Q(B), I2(B), tau2(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double sw = 0.0, wy = 0.0, sum_w2 = 0.0;
@@ -214,52 +345,82 @@ Rcpp::List meta_fe_reg_cpp(const arma::mat& beta, const arma::mat& var,
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
   const uword p = X.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (X.n_rows != S || p == 0) {
+    stop("X must have one row per subject and at least one column.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
 
   arma::mat coef(p, B, arma::fill::value(NA_REAL));
   arma::mat se  (p, B, arma::fill::value(NA_REAL));
-  NumericVector Q(B), df_res(B);
+  NumericVector Q(B, NA_REAL), df_res(B, NA_REAL);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
+  bool omp_error = false;
+  std::string omp_error_msg;
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    arma::mat G(p, p, arma::fill::zeros);
-    arma::vec g(p, arma::fill::zeros);
-    int k = 0;
+    try {
+      arma::mat G(p, p, arma::fill::zeros);
+      arma::vec g(p, arma::fill::zeros);
+      int k = 0;
 
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        G  += w * (xi.t() * xi);
-        g  += w * (xi.t() * y);
-        ++k;
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / std::max(v, eps);
+          arma::rowvec xi = X.row(i);
+          if (!xi.is_finite()) continue;
+          G  += w * (xi.t() * xi);
+          g  += w * (xi.t() * y);
+          ++k;
+        }
+      }
+      if (k < std::max<int>(min_subj, static_cast<int>(p) + 1)) { Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::mat A;
+      if (!inv_spd_pivoted(G, A)) { Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh = A * g;
+      double Qb = 0.0;
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / std::max(v, eps);
+          arma::rowvec xi = X.row(i);
+          if (!xi.is_finite()) continue;
+          double r = y - arma::dot(xi, bh);
+          Qb += w * r * r;
+        }
+      }
+      coef.col(b) = bh;
+      for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(A(j, j), 0.0));
+      Q[b] = Qb; df_res[b] = static_cast<double>(k - static_cast<int>(p));
+    } catch (const std::exception& e) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = e.what(); }
+      }
+    } catch (...) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = "Unknown C++ exception in meta_fe_reg_cpp."; }
       }
     }
-    if (k < std::max<int>(min_subj, p + 1)) { Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::mat A;
-    bool ok = arma::inv_sympd(A, G);
-    if (!ok) { Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh = A * g;
-    double Qb = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        double r = y - arma::dot(xi, bh);
-        Qb += w * r * r;
-      }
-    }
-    coef.col(b) = bh;
-    for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(A(j, j), 0.0));
-    Q[b] = Qb; df_res[b] = static_cast<double>(k - static_cast<int>(p));
   }
+  if (omp_error) stop(omp_error_msg);
 
   return Rcpp::List::create(
     _["coef"]   = coef,
@@ -279,83 +440,112 @@ Rcpp::List meta_re_reg_dl_cpp(const arma::mat& beta, const arma::mat& var,
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
   const uword p = X.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (X.n_rows != S || p == 0) {
+    stop("X must have one row per subject and at least one column.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
 
   arma::mat coef(p, B, arma::fill::value(NA_REAL));
   arma::mat se  (p, B, arma::fill::value(NA_REAL));
   NumericVector tau2(B, NA_REAL), Q(B, NA_REAL), df_res(B, NA_REAL);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
+  bool omp_error = false;
+  std::string omp_error_msg;
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    arma::mat G(p, p, arma::fill::zeros);
-    arma::vec g(p, arma::fill::zeros);
-    std::vector<double> w_save; w_save.resize(S, 0.0);
-    int k = 0;
+    try {
+      arma::mat G(p, p, arma::fill::zeros);
+      arma::vec g(p, arma::fill::zeros);
+      std::vector<double> w_save(S, 0.0);
+      int k = 0;
 
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        w_save[i] = w;
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / std::max(v, eps);
+          w_save[i] = w;
+          arma::rowvec xi = X.row(i);
+          if (!xi.is_finite()) { w_save[i] = 0.0; continue; }
+          G += w * (xi.t() * xi);
+          g += w * (xi.t() * y);
+          ++k;
+        } else {
+          w_save[i] = 0.0;
+        }
+      }
+      if (k < std::max<int>(min_subj, static_cast<int>(p) + 1)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::mat A;
+      if (!inv_spd_pivoted(G, A)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh_fe = A * g;
+
+      double Qb = 0.0, sw = 0.0, trace_correction = 0.0;
+      for (uword i = 0; i < S; ++i) {
+        double w = w_save[i];
+        if (w <= 0.0) continue;
+        sw += w;
         arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) { w_save[i] = 0.0; continue; }
-        G += w * (xi.t() * xi);
-        g += w * (xi.t() * y);
-        ++k;
-      } else {
-        w_save[i] = 0.0;
+        double r = beta(i, b) - arma::dot(xi, bh_fe);
+        Qb += w * r * r;
+        double xAx = arma::as_scalar(xi * A * xi.t());
+        trace_correction += w * w * xAx;
+      }
+      // P = W - W X (X' W X)^-1 X' W, hence
+      // tr(P) = sum(w_i) - sum(w_i^2 x_i' A x_i).
+      double C = sw - trace_correction;
+      double dfb = static_cast<double>(k - static_cast<int>(p));
+      if (!finite_(C) || C <= 0.0) {
+        tau2[b] = Q[b] = df_res[b] = NA_REAL;
+        continue;
+      }
+      double t2 = std::max(0.0, (Qb - dfb) / C);
+
+      arma::mat Gs(p, p, arma::fill::zeros);
+      arma::vec gs(p, arma::fill::zeros);
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / (std::max(v, eps) + t2);
+          arma::rowvec xi = X.row(i);
+          if (!xi.is_finite()) continue;
+          Gs += w * (xi.t() * xi);
+          gs += w * (xi.t() * y);
+        }
+      }
+      arma::mat As;
+      if (!inv_spd_pivoted(Gs, As)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh = As * gs;
+      coef.col(b) = bh;
+      for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(As(j, j), 0.0));
+      tau2[b] = t2; Q[b] = Qb; df_res[b] = dfb;
+    } catch (const std::exception& e) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = e.what(); }
+      }
+    } catch (...) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = "Unknown C++ exception in meta_re_reg_dl_cpp."; }
       }
     }
-    if (k < std::max<int>(min_subj, p + 1)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    if (arma::rank(G) < p) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::mat A;
-    bool ok = arma::inv_sympd(A, G);
-    if (!ok) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh_fe = A * g;
-
-    double Qb = 0.0, sw = 0.0, trace_correction = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double w = w_save[i];
-      if (w <= 0.0) continue;
-      sw += w;
-      double r = beta(i, b) - arma::dot(X.row(i), bh_fe);
-      Qb += w * r * r;
-      double xAx = arma::as_scalar(X.row(i) * A * X.row(i).t());
-      trace_correction += w * w * xAx;
-    }
-    // P = W - W X (X' W X)^-1 X' W, hence
-    // tr(P) = sum(w_i) - sum(w_i^2 x_i' A x_i).
-    double C = sw - trace_correction;
-    double dfb = static_cast<double>(k - static_cast<int>(p));
-    if (!finite_(C) || C <= 0.0) {
-      tau2[b] = Q[b] = df_res[b] = NA_REAL;
-      continue;
-    }
-    double t2 = std::max(0.0, (Qb - dfb) / C);
-
-    arma::mat Gs(p, p, arma::fill::zeros);
-    arma::vec gs(p, arma::fill::zeros);
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / (std::max(v, eps) + t2);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        Gs += w * (xi.t() * xi);
-        gs += w * (xi.t() * y);
-      }
-    }
-    arma::mat As;
-    ok = arma::inv_sympd(As, Gs);
-    if (!ok) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh = As * gs;
-    coef.col(b) = bh;
-    for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(As(j, j), 0.0));
-    tau2[b] = t2; Q[b] = Qb; df_res[b] = dfb;
   }
+  if (omp_error) stop(omp_error_msg);
 
   return Rcpp::List::create(
     _["coef"]    = coef,
@@ -378,13 +568,17 @@ Rcpp::List stouffer_combine_cpp(const arma::mat& z,
   std::vector<double> w(S, 1.0);
   if (weights.isNotNull()) {
     NumericVector ww(weights);
-    if (ww.size() == S) {
-      for (uword i = 0; i < S; ++i) w[i] = ww[i];
+    if (static_cast<uword>(ww.size()) != S) {
+      stop("weights length must equal number of subjects (rows of z).");
     }
+    for (uword i = 0; i < S; ++i) w[i] = ww[i];
   }
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double num = 0.0, den2 = 0.0; int k = 0;
@@ -415,9 +609,12 @@ Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
   validate_probabilities(pmat);
   const uword S = pmat.n_rows, B = pmat.n_cols;
   NumericVector stat(B), df(B), p(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double X2 = 0.0; int k = 0;
@@ -560,10 +757,13 @@ Rcpp::List perm_onesample_t_cpp(const arma::mat& beta,
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
   // Every assignment uses the full feature family. Ignore undefined t's
   // in its maximum, including features undefined on the observed assignment.
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long pp = 0; pp < static_cast<long>(P); ++pp) {
     double max_ext = R_NegInf;
@@ -581,7 +781,7 @@ Rcpp::List perm_onesample_t_cpp(const arma::mat& beta,
   }
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     PermMoments m;
@@ -661,10 +861,13 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
   // Every assignment uses the full feature family. Ignore undefined t's
   // in its maximum, including features undefined on the observed assignment.
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long pp = 0; pp < static_cast<long>(P); ++pp) {
     double max_ext = R_NegInf;
@@ -689,7 +892,7 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
   }
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double sum0 = 0.0, sum1 = 0.0, sumsq0 = 0.0, sumsq1 = 0.0;

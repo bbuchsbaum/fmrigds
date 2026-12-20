@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "nt_spatial_core.h"
@@ -183,7 +184,14 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
     if (sign_mat(p, i) != -1 && sign_mat(p, i) != 1) stop("sign_mat entries must be -1 or 1.");
   if (static_cast<uword>(voxels.size()) != V) stop("length(voxels) must equal the number of samples.");
   if (dims.size() != 3) stop("dims must have length 3.");
-  if (do_tfce && (!(H > 0.0) || !(E > 0.0) || !(dh > 0.0))) stop("H, E and dh must be positive.");
+  for (int axis = 0; axis < 3; ++axis) {
+    if (dims[axis] == NA_INTEGER || dims[axis] <= 0) {
+      stop("dims entries must be positive integers.");
+    }
+  }
+  if (do_tfce && (!(H > 0.0) || !(E > 0.0) || !(dh > 0.0) || !std::isfinite(H) || !std::isfinite(E) || !std::isfinite(dh))) {
+    stop("H, E and dh must be positive and finite.");
+  }
   if (do_cluster && !std::isfinite(cluster_threshold)) stop("cluster threshold must be finite.");
   const uword first = (skip_first && P > 0) ? 1 : 0;
   if (P <= first) stop("perm:onesample needs at least one null sign flip.");
@@ -193,7 +201,13 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
   {
     int d[3] = {dims[0], dims[1], dims[2]};
     std::vector<int> vox(V);
-    for (uword v = 0; v < V; ++v) vox[v] = voxels[v] - 1;
+    for (uword v = 0; v < V; ++v) {
+      const int idx1 = voxels[v];
+      if (idx1 == NA_INTEGER || idx1 < 1) {
+        stop("voxels entries must be positive integers (1-based).");
+      }
+      vox[v] = idx1 - 1;
+    }
     try {
       g = ntcore::build_grid_graph(d, vox, connectivity);
     } catch (const std::exception& e) {
@@ -221,10 +235,14 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
   w0.resize(static_cast<int>(V));
   NumericVector tfce_pos(V), tfce_neg(V);
   if (do_tfce) {
-    if (tail == 2 || tail == 0) ntcore::tfce(g, x_obs.data(), H, E, dh, tfce_pos.begin(), w0.tw);
-    if (tail == 1 || tail == 0) {
-      for (uword v = 0; v < V; ++v) w0.neg[v] = -x_obs[v];
-      ntcore::tfce(g, w0.neg.data(), H, E, dh, tfce_neg.begin(), w0.tw);
+    try {
+      if (tail == 2 || tail == 0) ntcore::tfce(g, x_obs.data(), H, E, dh, tfce_pos.begin(), w0.tw);
+      if (tail == 1 || tail == 0) {
+        for (uword v = 0; v < V; ++v) w0.neg[v] = -x_obs[v];
+        ntcore::tfce(g, w0.neg.data(), H, E, dh, tfce_neg.begin(), w0.tw);
+      }
+    } catch (const std::exception& e) {
+      stop(e.what());
     }
   }
   List clus_pos, clus_neg;
@@ -245,21 +263,46 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
 
   int n_threads = 1;
 #ifdef _OPENMP
-  n_threads = threads > 0 ? threads : omp_get_max_threads();
+  n_threads = threads > 0 ? threads : fmrigds_omp_threads();
 #endif
   // Bound scratch space by team size, independent of the number of draws.
-  n_threads = std::min(n_threads, static_cast<int>(P - first));
+  n_threads = std::max(1, std::min(n_threads, static_cast<int>(P - first)));
   std::vector<std::vector<double>> maps(n_threads, std::vector<double>(V));
   std::vector<Work> work(n_threads);
   for (auto& w : work) w.resize(static_cast<int>(V));
+  bool omp_error = false;
+  std::string omp_error_msg;
   for (uword start = first; start < P; start += n_threads) {
     const int batch = std::min(static_cast<uword>(n_threads), P - start);
     #ifdef _OPENMP
     #pragma omp parallel for schedule(static) num_threads(n_threads)
     #endif
     for (int k = 0; k < batch; ++k) {
-      stat_maps(beta, sign_ptr + start + k, P, s, maps[k].data());
+      try {
+        stat_maps(beta, sign_ptr + start + k, P, s, maps[k].data());
+      } catch (const std::exception& e) {
+        #ifdef _OPENMP
+        #pragma omp critical
+        #endif
+        {
+          if (!omp_error) {
+            omp_error = true;
+            omp_error_msg = e.what();
+          }
+        }
+      } catch (...) {
+        #ifdef _OPENMP
+        #pragma omp critical
+        #endif
+        {
+          if (!omp_error) {
+            omp_error = true;
+            omp_error_msg = "Unknown C++ exception during permutation stat map computation.";
+          }
+        }
+      }
     }
+    if (omp_error) stop(omp_error_msg);
     for (int k = 0; k < batch; ++k) {
       double mt = R_NegInf;
       for (uword b = 0; b < V; ++b) {
@@ -276,14 +319,37 @@ Rcpp::List perm_onesample_spatial_cpp(const arma::mat& beta,
     #pragma omp parallel for schedule(static) num_threads(n_threads)
     #endif
     for (int k = 0; k < batch; ++k) {
-      double tm = 0.0, mm = 0.0, em = 0.0;
-      spatial_max(g, maps[k].data(), s, work[k], tm, mm, em);
-      if (do_tfce) max_tfce[start + k] = tm;
-      if (do_cluster) {
-        max_mass[start + k] = mm;
-        max_extent[start + k] = em;
+      try {
+        double tm = 0.0, mm = 0.0, em = 0.0;
+        spatial_max(g, maps[k].data(), s, work[k], tm, mm, em);
+        if (do_tfce) max_tfce[start + k] = tm;
+        if (do_cluster) {
+          max_mass[start + k] = mm;
+          max_extent[start + k] = em;
+        }
+      } catch (const std::exception& e) {
+        #ifdef _OPENMP
+        #pragma omp critical
+        #endif
+        {
+          if (!omp_error) {
+            omp_error = true;
+            omp_error_msg = e.what();
+          }
+        }
+      } catch (...) {
+        #ifdef _OPENMP
+        #pragma omp critical
+        #endif
+        {
+          if (!omp_error) {
+            omp_error = true;
+            omp_error_msg = "Unknown C++ exception during spatial permutation computation.";
+          }
+        }
       }
     }
+    if (omp_error) stop(omp_error_msg);
   }
 
   // Voxelwise outputs.

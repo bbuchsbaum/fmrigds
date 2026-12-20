@@ -157,7 +157,13 @@ spatial_fdr_sabha <- function(z = NULL,
   w <- (1 / pi0_sm)[gid]
   w[is.na(w)] <- 1
   wb <- sabha_weighted_bh_cpp(pv, w, alpha = alpha)
-  q <- sabha_bh_qvalues_scaled_cpp(pv / wb$w_norm)
+  scaled_p <- rep(NA_real_, length(pv))
+  valid_p <- is.finite(pv)
+  pos_w <- valid_p & wb$w_norm > 0
+  zero_w <- valid_p & !(wb$w_norm > 0)
+  scaled_p[pos_w] <- pv[pos_w] / wb$w_norm[pos_w]
+  scaled_p[zero_w] <- ifelse(pv[zero_w] <= 0, 0, Inf)
+  q <- sabha_bh_qvalues_scaled_cpp(scaled_p)
 
   list(
     reject = wb$reject,

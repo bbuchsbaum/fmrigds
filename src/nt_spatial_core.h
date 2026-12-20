@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -57,15 +59,28 @@ inline Graph build_grid_graph(const int dims[3], const std::vector<int>& voxels,
   if (connectivity != 6 && connectivity != 18 && connectivity != 26) {
     throw std::invalid_argument("connectivity must be 6, 18 or 26");
   }
-  const long nx = dims[0], ny = dims[1], nz = dims[2];
-  const long nvox = nx * ny * nz;
+  if (dims[0] <= 0 || dims[1] <= 0 || dims[2] <= 0) {
+    throw std::invalid_argument("dims must be positive");
+  }
+  const std::int64_t nx = dims[0], ny = dims[1], nz = dims[2];
+  if (nx > std::numeric_limits<std::int64_t>::max() / ny) {
+    throw std::overflow_error("grid dimensions overflow 64-bit indexing");
+  }
+  const std::int64_t nxy = nx * ny;
+  if (nxy > std::numeric_limits<std::int64_t>::max() / nz) {
+    throw std::overflow_error("grid dimensions overflow 64-bit indexing");
+  }
+  const std::int64_t nvox = nxy * nz;
+  if (static_cast<std::uint64_t>(nvox) > std::numeric_limits<std::size_t>::max()) {
+    throw std::overflow_error("grid size exceeds addressable memory");
+  }
   const int n = static_cast<int>(voxels.size());
   std::vector<int> node_of(static_cast<std::size_t>(nvox), -1);
   for (int v = 0; v < n; ++v) {
-    const long lin = voxels[v];
+    const std::int64_t lin = voxels[v];
     if (lin < 0 || lin >= nvox) throw std::out_of_range("voxel index out of range");
-    if (node_of[lin] >= 0) throw std::invalid_argument("duplicate voxel index");
-    node_of[lin] = v;
+    if (node_of[static_cast<std::size_t>(lin)] >= 0) throw std::invalid_argument("duplicate voxel index");
+    node_of[static_cast<std::size_t>(lin)] = v;
   }
 
   int off[26][3];
@@ -90,14 +105,14 @@ inline Graph build_grid_graph(const int dims[3], const std::vector<int>& voxels,
   g.ptr.assign(static_cast<std::size_t>(n) + 1, 0);
   g.idx.reserve(static_cast<std::size_t>(n) * static_cast<std::size_t>(n_off));
   for (int v = 0; v < n; ++v) {
-    const long lin = voxels[v];
-    const long i = lin % nx;
-    const long j = (lin / nx) % ny;
-    const long k = lin / (nx * ny);
+    const std::int64_t lin = voxels[v];
+    const std::int64_t i = lin % nx;
+    const std::int64_t j = (lin / nx) % ny;
+    const std::int64_t k = lin / nxy;
     for (int o = 0; o < n_off; ++o) {
-      const long ii = i + off[o][0], jj = j + off[o][1], kk = k + off[o][2];
+      const std::int64_t ii = i + off[o][0], jj = j + off[o][1], kk = k + off[o][2];
       if (ii < 0 || ii >= nx || jj < 0 || jj >= ny || kk < 0 || kk >= nz) continue;
-      const int u = node_of[ii + nx * (jj + ny * kk)];
+      const int u = node_of[static_cast<std::size_t>(ii + nx * (jj + ny * kk))];
       if (u >= 0) g.idx.push_back(u);
     }
     g.ptr[v + 1] = static_cast<int>(g.idx.size());
@@ -141,6 +156,7 @@ struct TfceWork {
   std::vector<int> level;   // highest height index reached by each node
   std::vector<int> order;   // nodes sorted by level (descending)
   std::vector<int> start;   // bucket offsets
+  std::vector<int> fill;    // reusable bucket fill cursors
   std::vector<int> stamp;   // per-root cache stamp
   std::vector<double> cval; // per-root cached contribution
   std::vector<char> on;     // node already added
@@ -167,13 +183,23 @@ inline double tfce(const Graph& g, const double* x, double H, double E, double d
   const int n = g.n;
   std::fill(out, out + n, 0.0);
   if (n == 0) return 0.0;
+  if (!(dh > 0.0) || !std::isfinite(dh)) {
+    throw std::invalid_argument("dh must be positive and finite");
+  }
   double hmax = 0.0;
   for (int v = 0; v < n; ++v) {
     if (std::isfinite(x[v]) && x[v] > hmax) hmax = x[v];
   }
   if (!(hmax > 0.0)) return 0.0;
-  const int nlev = static_cast<int>(hmax / dh + 1e-10);
-  if (nlev < 1) return 0.0;
+  const double nlev_d = std::floor(hmax / dh + 1e-10);
+  if (!(nlev_d >= 1.0)) return 0.0;
+  constexpr double kMaxTfceLevels = 1000000.0;
+  if (!std::isfinite(nlev_d) || nlev_d > kMaxTfceLevels) {
+    throw std::overflow_error(
+      "TFCE height grid exceeds maximum allowed steps (1,000,000); increase tfce_dh or use spatial_stat = 'z'."
+    );
+  }
+  const int nlev = static_cast<int>(nlev_d);
   if (static_cast<int>(w.level.size()) < n) w.resize(n);
 
   // Highest height index each node reaches (0 = none).
@@ -202,10 +228,8 @@ inline double tfce(const Graph& g, const double* x, double H, double E, double d
     }
     w.start[nlev + 1] = 0;  // unused sentinel
   }
-  {
-    std::vector<int> fill(w.start.begin(), w.start.end());
-    for (int v = 0; v < n; ++v) w.order[fill[w.level[v]]++] = v;
-  }
+  w.fill.assign(w.start.begin(), w.start.end());
+  for (int v = 0; v < n; ++v) w.order[w.fill[w.level[v]]++] = v;
 
   // Sweep heights from the top down, adding nodes and merging components.
   int n_active = 0;
