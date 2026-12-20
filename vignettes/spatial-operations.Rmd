@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Spatial operations: masking, alignment, and mapping}
@@ -156,7 +155,8 @@ Now ROI_3 and ROI_7 each have one subject with missing data.
 ```{r na-pattern-plot, echo = FALSE, fig.cap = "Data availability across ROIs and subjects. Grey cells indicate missing values.", fig.height = 3.5}
 mat <- assay(g, "beta")[, , 1]
 avail <- !is.na(mat)
-par(mar = c(4, 5, 3, 1))
+oldpar <- par(mar = c(4, 5, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 image(seq_len(ncol(avail)), seq_len(nrow(avail)), t(avail),
       col = c("grey80", "#5B8DBE"), xlab = "Subject", ylab = "",
       axes = FALSE, main = "Data availability")
@@ -203,7 +203,8 @@ n_orig <- nrow(assay(g, "beta"))
 n_inter <- nrow(assay(g_masked, "beta"))
 n_thresh <- nrow(assay(g_thresh, "beta"))
 counts <- c(Original = n_orig, Intersection = n_inter, `Threshold (75%)` = n_thresh)
-par(mar = c(4, 5, 3, 1))
+oldpar <- par(mar = c(4, 5, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 bp <- barplot(counts, col = c("#7CAE7A", "#5B8DBE", "#D4A04A"), border = NA,
         ylab = "Number of ROIs", main = "Effect of masking strategy",
         ylim = c(0, max(counts) * 1.15))
@@ -361,7 +362,8 @@ explain(g_aligned)
 ```{r align-plot, echo = FALSE, fig.cap = "Betas before (native space) and after (group space) alignment for subject 1, condition 1.", fig.height = 3.5}
 before <- betas_lat[, 1, 1]
 after  <- assay(g_aligned, "beta")[, 1, 1]
-par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+oldpar <- par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 barplot(before, names.arg = paste0("C", 1:k), col = "#D4A04A", border = NA,
         main = "Before (native)", ylab = "Beta", ylim = range(c(before, after)) * 1.2)
 barplot(after, names.arg = paste0("C", 1:k), col = "#5B8DBE", border = NA,
@@ -453,7 +455,8 @@ target <- space_parcels(c("frontal", "parietal", "occipital"))
 ```
 
 ```{r map-to-diagram, echo = FALSE, fig.cap = "The mapping matrix aggregates 10 fine-grained ROIs into 3 broader brain regions.", fig.height = 3}
-par(mar = c(4, 6, 3, 1))
+oldpar <- par(mar = c(4, 6, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 image(seq_len(ncol(W)), seq_len(nrow(W)), t(W),
       col = c("white", "#5B8DBE"), axes = FALSE,
       xlab = "Source ROI", ylab = "",
@@ -489,7 +492,8 @@ assay(g_regions, "beta")
 ```{r map-to-result, echo = FALSE, fig.cap = "Effect estimates before (10 ROIs) and after (3 regions) spatial aggregation, for subject 1.", fig.height = 3.5}
 b_src <- assay(g_clean, "beta")[, 1, 1]
 b_tgt <- assay(g_regions, "beta")[, 1, 1]
-par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+oldpar <- par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 barplot(b_src, names.arg = paste0("R", 1:10), col = "#7CAE7A", border = NA,
         main = "10 ROIs (source)", ylab = "Beta", las = 2, cex.names = 0.8)
 barplot(b_tgt, names.arg = c("frontal", "parietal", "occipital"),

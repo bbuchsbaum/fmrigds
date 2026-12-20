@@ -23,6 +23,9 @@ gds_plan <- function(source, nodes = list(), meta = list()) {
 #'
 #' @return Source descriptor
 #' @name gds_source
+#' @examples
+#' src <- gds_source("tabular", list(path = "example.csv"))
+#' src$adapter
 #' @export
 gds_source <- function(adapter, source_spec, probe_result = NULL) {
   if (!is.character(adapter) || length(adapter) != 1L) {

@@ -210,6 +210,13 @@ as_gds.nftab <- function(x, feature = NULL, ...) {
 #' @param formula Model formula (or string convertible via [stats::as.formula])
 #'
 #' @return A numeric model matrix
+#' @examples
+#' cd <- data.frame(age = c(25, 35, 45), row.names = c("s1", "s2", "s3"))
+#' g <- as_gds(
+#'   list(beta = array(1:6, c(2, 3, 1)), var = array(0.1, c(2, 3, 1))),
+#'   subjects = rownames(cd), contrasts = "c1", col_data = cd
+#' )
+#' model_matrix(g, ~ 1 + age)
 #' @export
 model_matrix <- function(x, formula) {
   f <- tryCatch(if (inherits(formula, "formula")) formula else stats::as.formula(formula), error = function(e) NULL)

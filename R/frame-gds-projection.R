@@ -433,7 +433,7 @@ as_gds.fmri_frame <- function(
 #'   canonical frame names.
 #' @param ... Reserved for future use.
 #' @return An `fmri_frame` with one row per subject-contrast cell.
-#' @exportS3Method fmridataset::as_fmri_frame gds
+#' @export
 as_fmri_frame.gds <- function(
   x,
   subject = NULL,

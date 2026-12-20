@@ -54,6 +54,19 @@
   invisible(NULL)
 }
 
+.register_optional_s3 <- function(pkg, generic, class, method) {
+  register <- function(...) {
+    if (isNamespaceLoaded(pkg)) {
+      ns <- asNamespace(pkg)
+      if (exists(generic, envir = ns, inherits = FALSE)) {
+        registerS3method(generic, class, method, envir = ns)
+      }
+    }
+  }
+  register()
+  setHook(packageEvent(pkg, "onLoad"), register)
+}
+
 .onLoad <- function(libname, pkgname) { # nocov start
   .register_default_assays()
   register_builtin_adapters()
@@ -68,5 +81,8 @@
   }
   if (exists(".set_threads_from_option", mode = "function")) {
     .set_threads_from_option()
+  }
+  if (exists("as_fmri_frame.gds", mode = "function")) {
+    .register_optional_s3("fmridataset", "as_fmri_frame", "gds", as_fmri_frame.gds)
   }
 } # nocov end

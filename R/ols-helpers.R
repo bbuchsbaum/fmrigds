@@ -7,6 +7,14 @@
 #' @param prefix Assay name prefix to stack (default: "coef:")
 #'
 #' @return A 3D numeric array `samples x terms x contrasts`
+#' @examples
+#' cd <- data.frame(x = c(-1, 0, 1, 2), row.names = paste0("s", 1:4))
+#' g <- as_gds(
+#'   list(beta = array(rnorm(8), c(2, 4, 1)), var = array(0.1, c(2, 4, 1))),
+#'   subjects = rownames(cd), contrasts = "c1", col_data = cd
+#' )
+#' fit <- reduce(g, method = "ols:voxelwise", formula = ~ x) |> compute()
+#' dim(coef_array(fit))
 #' @export
 coef_array <- function(gds, prefix = "coef:") {
   stopifnot(inherits(gds, "gds"))
@@ -34,6 +42,15 @@ coef_array <- function(gds, prefix = "coef:") {
 #' @param contrast Contrast name to retrieve
 #'
 #' @return A list with fields `type`, `terms`, `pack`, and `cov_tri` (L x samples)
+#' @examples
+#' cd <- data.frame(x = c(-1, 0, 1, 2), row.names = paste0("s", 1:4))
+#' g <- as_gds(
+#'   list(beta = array(rnorm(8), c(2, 4, 1)), var = array(0.1, c(2, 4, 1))),
+#'   subjects = rownames(cd), contrasts = "c1", col_data = cd
+#' )
+#' fit <- reduce(g, method = "ols:voxelwise", formula = ~ x,
+#'               options = list(return_cov = "tri")) |> compute()
+#' str(coef_cov_tri(fit, contrast = "c1"))
 #' @export
 coef_cov_tri <- function(gds, method = "ols:voxelwise", contrast) {
   stopifnot(inherits(gds, "gds"))

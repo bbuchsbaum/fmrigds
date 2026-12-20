@@ -19,3 +19,7 @@ Source descriptor
 \description{
 Define a plan source (adapter binding)
 }
+\examples{
+src <- gds_source("tabular", list(path = "example.csv"))
+src$adapter
+}

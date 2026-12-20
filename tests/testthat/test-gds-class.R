@@ -88,7 +88,7 @@ test_that("subset supports numeric subject and contrast indices during compute",
     beta = c(1, 2, 3, 4),
     var = c(1, 1, 1, 1)
   )
-  data.table::fwrite(df, tmp)
+  data.table::fwrite(df, tmp, nThread = 1L)
 
   g <- gds(tmp) |>
     subset(subject = 2, contrast = 2) |>
@@ -123,7 +123,7 @@ test_that("tabular adapter roundtrip", {
     beta = rnorm(8),
     var = runif(8, 0.1, 1)
   )
-  data.table::fwrite(df, tmp)
+  data.table::fwrite(df, tmp, nThread = 1L)
 
   plan <- gds(tmp)
   g <- compute(plan)

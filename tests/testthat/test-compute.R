@@ -10,7 +10,7 @@ test_that("compute derives statistics via plan", {
     beta = c(1, 2),
     se = c(0.5, 1)
   )
-  data.table::fwrite(df, tmp)
+  data.table::fwrite(df, tmp, nThread = 1L)
 
   plan <- gds(tmp, effect_cols = list(beta = "beta", se = "se")) %>% derive(c("var", "t"))
   g <- compute(plan)
@@ -33,7 +33,7 @@ test_that("compute maps with variance propagation", {
     beta = c(1, 2),
     var = c(0.25, 1)
   )
-  data.table::fwrite(df, tmp)
+  data.table::fwrite(df, tmp, nThread = 1L)
 
   target <- space_parcels("parcel1")
   M <- matrix(c(0.6, 0.8), nrow = 1)
@@ -59,7 +59,7 @@ test_that("compute applies mask policies", {
     beta = c(1, NA),
     var = c(1, 1)
   )
-  data.table::fwrite(df, tmp)
+  data.table::fwrite(df, tmp, nThread = 1L)
 
   plan <- gds(tmp) %>% mask(MaskPolicy(rule = "intersection"))
   g <- compute(plan)

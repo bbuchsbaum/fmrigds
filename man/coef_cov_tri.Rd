@@ -19,3 +19,13 @@ A list with fields \code{type}, \code{terms}, \code{pack}, and \code{cov_tri} (L
 \description{
 Retrieve packed covariance triangles for OLS coefficients
 }
+\examples{
+cd <- data.frame(x = c(-1, 0, 1, 2), row.names = paste0("s", 1:4))
+g <- as_gds(
+  list(beta = array(rnorm(8), c(2, 4, 1)), var = array(0.1, c(2, 4, 1))),
+  subjects = rownames(cd), contrasts = "c1", col_data = cd
+)
+fit <- reduce(g, method = "ols:voxelwise", formula = ~ x,
+              options = list(return_cov = "tri")) |> compute()
+str(coef_cov_tri(fit, contrast = "c1"))
+}

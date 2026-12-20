@@ -19,3 +19,11 @@ Convenience helper to construct a model matrix using subject-level
 covariates already attached to a plan via \code{\link[=with_col_data]{with_col_data()}} or stored in a
 realised GDS.
 }
+\examples{
+cd <- data.frame(age = c(25, 35, 45), row.names = c("s1", "s2", "s3"))
+g <- as_gds(
+  list(beta = array(1:6, c(2, 3, 1)), var = array(0.1, c(2, 3, 1))),
+  subjects = rownames(cd), contrasts = "c1", col_data = cd
+)
+model_matrix(g, ~ 1 + age)
+}

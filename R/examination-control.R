@@ -27,6 +27,9 @@
 #'   `degeneracy`.
 #'
 #' @return An object of class `gds_examination_control`.
+#' @examples
+#' ctrl <- examination_control(block_size = 512L, retain_n = 3L)
+#' ctrl$block_size
 #' @export
 examination_control <- function(
     block_size = 1024L,

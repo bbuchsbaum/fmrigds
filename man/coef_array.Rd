@@ -18,3 +18,12 @@ A 3D numeric array \verb{samples x terms x contrasts}
 Returns a samples x terms x contrasts array by stacking per-term coefficient
 assays (e.g., coef:(Intercept), coef:age, ...) along a new terms dimension.
 }
+\examples{
+cd <- data.frame(x = c(-1, 0, 1, 2), row.names = paste0("s", 1:4))
+g <- as_gds(
+  list(beta = array(rnorm(8), c(2, 4, 1)), var = array(0.1, c(2, 4, 1))),
+  subjects = rownames(cd), contrasts = "c1", col_data = cd
+)
+fit <- reduce(g, method = "ols:voxelwise", formula = ~ x) |> compute()
+dim(coef_array(fit))
+}

@@ -4,13 +4,16 @@
 \alias{explain_plan}
 \title{Explain a plan's operations in a tidy table}
 \usage{
-explain_plan(plan)
+explain_plan(plan, quiet = FALSE)
 }
 \arguments{
 \item{plan}{A \code{gds_plan}}
+
+\item{quiet}{Logical; if \code{TRUE}, suppress printing the summary table.}
 }
 \value{
-A data.frame with one row per node (printed and returned invisibly)
+A data.frame with one row per node (printed unless \code{quiet = TRUE}
+and returned invisibly)
 }
 \description{
 Explain a plan's operations in a tidy table

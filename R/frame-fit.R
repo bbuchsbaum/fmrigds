@@ -15,9 +15,9 @@
       if (length(missing) > 1L) "s " else " ",
       paste0("'", missing, "'", collapse = " and "),
       ", which ", if (length(missing) > 1L) "are" else "is",
-      " missing or outdated. Install from GitHub, e.g. remotes::install_github(c(",
-      paste0("\"bbuchsbaum/", missing, "\"", collapse = ", "),
-      ")).",
+      " missing or outdated. Install from R-universe, e.g. install.packages(c(",
+      paste0("\"", missing, "\"", collapse = ", "),
+      "), repos = c(\"https://bbuchsbaum.r-universe.dev\", \"https://cloud.r-project.org\")).",
       call. = FALSE
     )
   }
@@ -392,6 +392,29 @@
 #' @param block_size Optional explicit feature-block width.
 #' @param options Reducer options.
 #' @return A serializable `fmri_group_plan`.
+#' @examples
+#' if (requireNamespace("fmridataset", quietly = TRUE) &&
+#'     requireNamespace("multidesign", quietly = TRUE) &&
+#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
+#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'   obs <- data.frame(
+#'     .obs_id = paste0("o", 1:6),
+#'     subject = rep(c("s1", "s2", "s3"), each = 2),
+#'     cond = rep(c("a", "b"), 3)
+#'   )
+#'   sp <- fmridataset::parcel_space(paste0("p", 1:2))
+#'   fr <- fmridataset::fmri_frame(
+#'     assays = list(
+#'       beta = fmridataset::memory_source(matrix(rnorm(12), 6, 2)),
+#'       variance = fmridataset::memory_source(matrix(0.2, 6, 2))
+#'     ),
+#'     observations = obs,
+#'     features = fmridataset::feature_axis(data.frame(.feature_id = paste0("p", 1:2)), space = sp)
+#'   )
+#'   des <- multidesign::design_spec(obs, fixed = ~ cond, random = ~ (1 | subject))
+#'   gp <- group_plan(fr, des, method = "lmm:ri_knownvar")
+#'   gp$method
+#' }
 #' @export
 group_plan <- function(
   frame,
@@ -518,6 +541,21 @@ group_plan <- function(
 #' @param metadata Additional result metadata.
 #' @param provenance Serializable derivation provenance.
 #' @return An `fmri_frame` marked with a versioned statistical-result schema.
+#' @examples
+#' if (requireNamespace("fmridataset", quietly = TRUE) &&
+#'     requireNamespace("multidesign", quietly = TRUE) &&
+#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
+#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'   sp <- fmridataset::parcel_space(c("p1", "p2"))
+#'   ax <- fmridataset::feature_axis(data.frame(.feature_id = c("p1", "p2")), space = sp)
+#'   rf <- result_frame(
+#'     assays = list(estimate = matrix(c(1, 2), 1, 2)),
+#'     observations = data.frame(.obs_id = "intercept"),
+#'     features = ax,
+#'     method = "ols:voxelwise"
+#'   )
+#'   inherits(rf, "fmri_frame")
+#' }
 #' @export
 result_frame <- function(assays, observations, features, method,
                          diagnostics = list(), term_data = NULL,
@@ -775,6 +813,29 @@ explain.fmri_group_plan <- function(x, ...) {
 #' @param options Named reducer options.
 #' @return An `fmri_group_fit` whose `result` is an `fmri_frame` sharing the
 #'   input feature IDs and spatial domain.
+#' @examples
+#' if (requireNamespace("fmridataset", quietly = TRUE) &&
+#'     requireNamespace("multidesign", quietly = TRUE) &&
+#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
+#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'   obs <- data.frame(
+#'     .obs_id = paste0("o", 1:6),
+#'     subject = rep(c("s1", "s2", "s3"), each = 2),
+#'     cond = rep(c("a", "b"), 3)
+#'   )
+#'   sp <- fmridataset::parcel_space(paste0("p", 1:2))
+#'   fr <- fmridataset::fmri_frame(
+#'     assays = list(
+#'       beta = fmridataset::memory_source(matrix(rnorm(12), 6, 2)),
+#'       variance = fmridataset::memory_source(matrix(0.2, 6, 2))
+#'     ),
+#'     observations = obs,
+#'     features = fmridataset::feature_axis(data.frame(.feature_id = paste0("p", 1:2)), space = sp)
+#'   )
+#'   des <- multidesign::design_spec(obs, fixed = ~ cond, random = ~ (1 | subject))
+#'   fit <- fit_group(fr, design = des, method = "lmm:ri_knownvar")
+#'   fit$method
+#' }
 #' @export
 fit_group <- function(
   frame,

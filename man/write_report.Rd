@@ -35,3 +35,15 @@ The report uses inline CSS and SVG only. Its action plane and residual
 geometry link to retained subject drill-down sections; it has no external
 JavaScript, font, image, or stylesheet dependency.
 }
+\examples{
+set.seed(1)
+g <- as_gds(
+  list(beta = array(rnorm(30), c(5, 6, 1)), var = array(0.2, c(5, 6, 1))),
+  subjects = paste0("s", 1:6), contrasts = "c1"
+)
+exam <- examine_group(g, method = "fixed")
+out_html <- tempfile(fileext = ".html")
+write_report(exam, out_html, overwrite = TRUE)
+file.exists(out_html)
+unlink(out_html)
+}

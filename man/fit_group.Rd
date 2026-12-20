@@ -47,3 +47,27 @@ by \code{\link[=compute]{compute()}}. The default known-variance random-intercep
 \verb{diag(sampling_variance) + vc_resid I + vc_intercept Z Z'}; other registered
 frame kernels may use different input and model contracts.
 }
+\examples{
+if (requireNamespace("fmridataset", quietly = TRUE) &&
+    requireNamespace("multidesign", quietly = TRUE) &&
+    utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
+    utils::packageVersion("multidesign") >= "0.1.0.9000") {
+  obs <- data.frame(
+    .obs_id = paste0("o", 1:6),
+    subject = rep(c("s1", "s2", "s3"), each = 2),
+    cond = rep(c("a", "b"), 3)
+  )
+  sp <- fmridataset::parcel_space(paste0("p", 1:2))
+  fr <- fmridataset::fmri_frame(
+    assays = list(
+      beta = fmridataset::memory_source(matrix(rnorm(12), 6, 2)),
+      variance = fmridataset::memory_source(matrix(0.2, 6, 2))
+    ),
+    observations = obs,
+    features = fmridataset::feature_axis(data.frame(.feature_id = paste0("p", 1:2)), space = sp)
+  )
+  des <- multidesign::design_spec(obs, fixed = ~ cond, random = ~ (1 | subject))
+  fit <- fit_group(fr, design = des, method = "lmm:ri_knownvar")
+  fit$method
+}
+}

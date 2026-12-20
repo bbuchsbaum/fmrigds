@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Getting started with fmrigds}
@@ -240,7 +239,8 @@ dim(assay(g0, "beta"))
 
 ```{r explore-heatmap, echo = FALSE, fig.cap = "Effect estimates (beta) for each ROI and subject.", fig.height = 3}
 mat <- assay(g0, "beta")[, , 1]
-par(mar = c(4, 5, 3, 1))
+oldpar <- par(mar = c(4, 5, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 image(seq_len(ncol(mat)), seq_len(nrow(mat)), t(mat),
       col = hcl.colors(20, "YlOrRd", rev = TRUE),
       xlab = "Subject", ylab = "", axes = FALSE,
@@ -310,7 +310,8 @@ Asking for `"t"` produced the t-statistic from the existing `beta` and
 ```{r derive-plot, echo = FALSE, fig.cap = "Relationship between effect estimates and derived t-statistics.", fig.height = 3.5}
 b_vec <- as.vector(assay(g_derived, "beta"))
 t_vec <- as.vector(assay(g_derived, "t"))
-par(mar = c(4, 4, 3, 1))
+oldpar <- par(mar = c(4, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 plot(b_vec, t_vec, pch = 19, col = "#5B8DBE", cex = 1.3,
      xlab = "Beta (effect estimate)", ylab = "t-statistic",
      main = "Derived t from beta and var")
@@ -463,7 +464,8 @@ nms <- rownames(assay(g_fe, "beta"))
 if (is.null(nms)) nms <- paste0("ROI_", seq_along(b_fe))
 
 x <- seq_along(b_fe)
-par(mar = c(4, 4, 3, 1))
+oldpar <- par(mar = c(4, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 plot(x - 0.1, b_fe, pch = 19, col = "#5B8DBE", cex = 1.4,
      xlim = c(0.5, length(x) + 0.5), ylim = range(c(b_fe - se_fe, b_re + se_re)) * c(0.8, 1.2),
      xlab = "", ylab = "Group beta", main = "Fixed vs random effects",
@@ -668,11 +670,11 @@ catalog <- image_catalog(
   path_regex = "sub-(?<subject>[^/]+)"
 )
 
-# Tell fmrigds which files are betas and which are standard errors
+# Tell fmrigds which files are betas and which are variances
 catalog <- catalog |>
   map_assays(
-    beta = "cope[0-9]+\\.nii",
-    se   = "varcope[0-9]+\\.nii"
+    beta = "^cope1[.]nii",
+    var  = "^varcope1[.]nii"
   )
 
 # Convert to a GDS plan, applying a group mask

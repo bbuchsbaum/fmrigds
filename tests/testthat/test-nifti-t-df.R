@@ -10,7 +10,9 @@ skip_if_not_installed("neuroim2")
 }
 
 test_that("NIfTI t maps with df give t and df assays", {
-  dir <- withr::local_tempdir()
+  dir <- tempfile("nifti_t_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   m <- .write_t_maps(dir)
   df <- c(20, 22, 25, 30)
   g <- compute(gds(list(t = m$files, df = df), format = "nifti"))
@@ -29,7 +31,9 @@ test_that("NIfTI t maps with df give t and df assays", {
 })
 
 test_that("NIfTI t maps combine across subjects (vs Stouffer by hand)", {
-  dir <- withr::local_tempdir()
+  dir <- tempfile("nifti_t_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   m <- .write_t_maps(dir)
   df <- 20
   src <- gds(list(t = m$files, df = df), format = "nifti")
@@ -41,7 +45,9 @@ test_that("NIfTI t maps combine across subjects (vs Stouffer by hand)", {
 })
 
 test_that("NIfTI t sources are validated", {
-  dir <- withr::local_tempdir()
+  dir <- tempfile("nifti_t_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   m <- .write_t_maps(dir)
   expect_error(gds(list(t = m$files), format = "nifti"), "requires `df`")
   expect_error(gds(list(t = m$files, df = c(10, 12)), format = "nifti"), "length 1 or one value per")
@@ -51,7 +57,9 @@ test_that("NIfTI t sources are validated", {
 })
 
 test_that("NIfTI t sources take explicit subject labels and reject empty inputs", {
-  dir <- withr::local_tempdir()
+  dir <- tempfile("nifti_t_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   m <- .write_t_maps(dir)
   ids <- paste0("p", seq_along(m$files))
   g <- compute(gds(nifti_source(t = m$files, df = 12, subjects = ids), format = "nifti"))
@@ -59,13 +67,17 @@ test_that("NIfTI t sources take explicit subject labels and reject empty inputs"
   expect_error(gds(nifti_source(t = m$files, df = 12, subjects = ids[-1]), format = "nifti"),
                "Length of `subjects`")
 
-  empty <- withr::local_tempdir()
+  empty <- tempfile("nifti_empty_")
+  dir.create(empty, recursive = TRUE)
+  on.exit(unlink(empty, recursive = TRUE), add = TRUE)
   expect_error(fmrigds:::.nifti_open(list(t = empty, df = 10)), "No NIfTI `t` files")
   expect_error(nifti_source(), "`beta`, `se` or `t`")
 })
 
 test_that("a list of t files is detected as a NIfTI source", {
-  dir <- withr::local_tempdir()
+  dir <- tempfile("nifti_t_")
+  dir.create(dir, recursive = TRUE)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   m <- .write_t_maps(dir)
   expect_equal(fmrigds:::.nifti_detect(list(t = m$files, df = 10)), 0.8)
   expect_false(isTRUE(fmrigds:::.nifti_detect(list(t = file.path(dir, "missing.nii.gz"), df = 10))))

@@ -19,3 +19,13 @@ A list with subsetted \code{g1}, \code{g2}, and indices \code{idx1}, \code{idx2}
 \description{
 Apply a common mask to two realised GDS objects
 }
+\examples{
+sp1 <- space_voxel(c(2L, 2L, 1L), diag(4), mask_idx = c(1L, 2L, 3L), storage = "packed")
+sp2 <- space_voxel(c(2L, 2L, 1L), diag(4), mask_idx = c(2L, 3L, 4L), storage = "packed")
+g1 <- as_gds(list(beta = array(1:3, c(3, 1, 1)), var = array(1, c(3, 1, 1))),
+             space = sp1, subjects = "s1", contrasts = "c1")
+g2 <- as_gds(list(beta = array(4:6, c(3, 1, 1)), var = array(1, c(3, 1, 1))),
+             space = sp2, subjects = "s2", contrasts = "c1")
+aligned <- apply_common_mask(g1, g2, rule = "intersection")
+dim(assay(aligned$g1, "beta"))
+}

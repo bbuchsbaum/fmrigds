@@ -2,17 +2,23 @@
 % Please edit documentation in R/catalog.R
 \name{summary.image_catalog}
 \alias{summary.image_catalog}
+\alias{print.summary.image_catalog}
 \title{Summary method for image_catalog}
 \usage{
 \method{summary}{image_catalog}(object, ...)
+
+\method{print}{summary.image_catalog}(x, ...)
 }
 \arguments{
-\item{object}{An image_catalog object.}
+\item{object}{An \code{image_catalog} object.}
 
-\item{...}{Additional arguments (ignored).}
+\item{...}{Additional arguments (unused).}
+
+\item{x}{A \code{summary.image_catalog} object.}
 }
 \value{
-Invisibly returns the catalog.
+An object of class \code{summary.image_catalog} containing summary
+metadata (\code{n_files}, \code{root_dir}, \code{pattern}, \code{columns}, \code{assay_map}).
 }
 \description{
 Summary method for image_catalog

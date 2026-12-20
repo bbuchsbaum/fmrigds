@@ -324,7 +324,7 @@ read the source vignettes directly on GitHub, or run
 - [Post-hoc corrections and spatial FDR](vignettes/as-plan-and-spatial-fdr.Rmd) --- standard and spatial FDR
 - [Group examination](vignettes/group-examination.Rmd) --- model surprise, influence, residual geometry, and review reports
 - [fmristore HDF5 ingestion](vignettes/fmristore-ingestion.Rmd) --- reading fmristore HDF5 files
-- [Technical details](notes/TECHNICAL_SPECIFICATION.md) --- full design specification
+- [Technical details](https://github.com/bbuchsbaum/fmrigds/blob/main/notes/TECHNICAL_SPECIFICATION.md) --- full design specification
 - **Function reference:** `?gds`, `?compute`, `?reduce`, `?align`, `?mask`, and `?map_to`
 
 ## Release Focus

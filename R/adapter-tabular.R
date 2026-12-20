@@ -35,7 +35,10 @@ register_tabular_adapter <- function() {
   # Identifier columns such as subject "001" must not be coerced to the
   # integer 1 (which silently breaks joins with col_data); keep columns with
   # leading zeros as character unless the caller overrides it.
-  fread_args <- utils::modifyList(list(data.table = FALSE, keepLeadingZeros = TRUE), list(...))
+  fread_args <- utils::modifyList(
+    list(data.table = FALSE, keepLeadingZeros = TRUE, nThread = .resolve_thread_count()),
+    list(...)
+  )
   data <- switch(ext,
     csv = do.call(data.table::fread, c(list(source), fread_args)),
     tsv = do.call(data.table::fread, c(list(source, sep = "\t"), fread_args)),

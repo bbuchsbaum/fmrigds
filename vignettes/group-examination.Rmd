@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 vignette: |
   %\VignetteIndexEntry{Examine subjects under a group model}
   %\VignetteEngine{knitr::rmarkdown}
@@ -168,7 +167,7 @@ lines show the configured absolute review gates. Point opacity records the
 split-feature stability estimate. Only subjects that meet a gate receive a
 label; all subjects remain in the result.
 
-```{r action-plane, fig.cap="The action plane separates model surprise from influence on the patient-control estimand."}
+```{r action-plane, eval = requireNamespace("ggplot2", quietly = TRUE), fig.cap="The action plane separates model surprise from influence on the patient-control estimand."}
 plot(exam, group_by = "site")
 ```
 
@@ -202,14 +201,14 @@ not a clustering result. The caption reports how much residual energy the
 retained dimensions capture, and opacity reports stability under deterministic
 feature splits.
 
-```{r residual-geometry, fig.cap="Low-rank geometry of signed, model-adjusted predictive residuals."}
+```{r residual-geometry, eval = requireNamespace("ggplot2", quietly = TRUE), fig.cap="Low-rank geometry of signed, model-adjusted predictive residuals."}
 plot(exam, type = "embedding", group_by = "site")
 ```
 
 The heatmap keeps contrast-specific surprise, signed map gain, and
 estimand-specific influence visible without collapsing them into one score.
 
-```{r diagnostic-heatmap, fig.width=9, fig.height=4.5, fig.cap="Subject summaries across contrasts and the requested estimand."}
+```{r diagnostic-heatmap, eval = requireNamespace("ggplot2", quietly = TRUE), fig.width=9, fig.height=4.5, fig.cap="Subject summaries across contrasts and the requested estimand."}
 plot(exam, type = "heatmap")
 ```
 
@@ -225,7 +224,7 @@ selected_subject <- exam$config$retained_subjects[1]
 selected_subject
 ```
 
-```{r selected-subject, fig.width=9, fig.height=7, fig.cap="Linked profiles for one retained subject."}
+```{r selected-subject, eval = requireNamespace("ggplot2", quietly = TRUE), fig.width=9, fig.height=7, fig.cap="Linked profiles for one retained subject."}
 plot(exam, subject = selected_subject)
 ```
 

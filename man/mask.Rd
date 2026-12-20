@@ -17,3 +17,10 @@ Updated plan
 \description{
 Apply a mask policy lazily
 }
+\examples{
+beta <- array(c(1, NA, 2, 3), dim = c(2, 2, 1))
+var <- array(0.1, dim = c(2, 2, 1))
+g <- as_gds(list(beta = beta, var = var), subjects = c("s1", "s2"), contrasts = "c1")
+masked <- mask(g, MaskPolicy(rule = "intersection")) |> compute()
+dim(assay(masked, "beta"))
+}

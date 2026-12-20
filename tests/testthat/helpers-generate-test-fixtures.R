@@ -203,10 +203,3 @@ generate_all_fmristore_fixtures <- function() {
 
   return(invisible(fixtures))
 }
-
-
-# If run directly, generate all fixtures
-if (interactive()) {
-  message("To generate test fixtures, run:")
-  message("  generate_all_fmristore_fixtures()")
-}

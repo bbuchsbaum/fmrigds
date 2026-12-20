@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Post-hoc corrections and spatial FDR}
@@ -99,7 +98,8 @@ explain(g0)
 ```{r data-overview, echo = FALSE, fig.cap = "Per-subject betas for 6 ROIs. ROIs 1--3 (frontal) have a true effect around 2; ROIs 4--6 (occipital) are near zero.", fig.height = 3.5}
 mat <- assay(g0, "beta")[, , 1]
 cols <- rep(c("#5B8DBE", "#D4694A"), each = 3)
-par(mar = c(5, 4, 3, 1))
+oldpar <- par(mar = c(5, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 matplot(t(mat), type = "b", pch = 19, lty = 1, col = cols,
         xlab = "Subject", ylab = "Beta",
         main = "Effect estimates by ROI", xaxt = "n")
@@ -151,7 +151,8 @@ nms <- rownames(assay(g_bh, "p"))
 if (is.null(nms)) nms <- paste0("ROI_", seq_along(p_vals))
 cols <- ifelse(seq_along(p_vals) <= 3, "#5B8DBE", "#D4694A")
 
-par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+oldpar <- par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 
 bp1 <- barplot(-log10(p_vals), names.arg = nms, col = cols, border = NA,
         ylab = expression(-log[10](p)), main = "Raw p-values", las = 2,
@@ -164,10 +165,12 @@ bp2 <- barplot(-log10(q_vals), names.arg = nms, col = cols, border = NA,
 abline(h = -log10(0.05), lty = 2, col = "grey40")
 ```
 
-ROIs with strong effects (frontal, blue bars) remain significant after
-correction---their bars extend well above the 0.05 threshold (dashed line).
-The occipital ROIs (orange) have much weaker evidence and fall below the
-threshold after adjustment.
+ROIs with strong effects (frontal, blue bars) have vanishingly small q-values
+and sit far above the 0.05 threshold (dashed line). The occipital ROIs
+(orange), simulated around a small non-zero mean of `0.1` with tight sampling
+variance (`0.04`), show much weaker evidence: two ROIs (`ROI_4` and `ROI_5`)
+barely cross the 0.05 cutoff (`q = 0.01748` and `0.01837`), while `ROI_6`
+remains far below it (`q = 0.91439`).
 
 ## Spatial FDR
 
@@ -202,7 +205,8 @@ neuroimaging.
 q_bh <- drop(assay(g_bh, "q"))
 q_sp <- drop(assay(g_sfdr, "q"))
 
-par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+oldpar <- par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+on.exit(par(oldpar), add = TRUE)
 bp1 <- barplot(-log10(q_bh), names.arg = nms, col = cols, border = NA,
         ylab = expression(-log[10](q)), main = "Standard BH", las = 2,
         cex.names = 0.8)
@@ -215,10 +219,12 @@ abline(h = -log10(0.05), lty = 2, col = "grey40")
 ```
 
 Notice that within each region, the spatial FDR q-values are identical---the
-algorithm operates on groups, not individual tests. Spatial FDR can be more
+algorithm tests region-level hypotheses (whether a region contains at least one
+signal) rather than individual ROI hypotheses. Consequently, broadcasting the
+occipital region's Simes-BH q-value to `ROI_4`--`ROI_6` reflects regional
+inference, not ROI-level discovery at `ROI_6`. Spatial FDR can be more
 powerful than standard BH when the spatial grouping reflects real biological
-structure, because combining evidence across neighbouring locations
-strengthens the signal.
+structure and regional inference is the scientific target.
 
 ### Requirements for spatial FDR
 

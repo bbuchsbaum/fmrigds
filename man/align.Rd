@@ -17,3 +17,17 @@ Updated plan
 \description{
 Align subjects into a consensus space
 }
+\examples{
+sp_from <- space_basis(2, "native")
+sp_to <- space_basis(2, "group")
+g <- as_gds(
+  list(beta = array(1:4, c(2, 2, 1)), var = array(0.1, c(2, 2, 1))),
+  space = sp_from, subjects = c("s1", "s2"), contrasts = "c1"
+)
+fam <- OrthogonalFamily(
+  name = "rot", from_space = sp_from, to_space = sp_to,
+  matrices_by_subject = list(s1 = diag(2), s2 = diag(2))
+)
+aligned <- align(g, fam) |> compute()
+space(aligned)
+}

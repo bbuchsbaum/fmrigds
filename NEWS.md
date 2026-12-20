@@ -90,8 +90,6 @@
   now use exact matching. The Stouffer kernel's `opts$weights` had the same
   problem.
 
-# fmrigds 0.1.0
-
 ## Group statistics for front ends
 
 - Reducers that declare `"cov_tri"` in `provides` (e.g. `ols:voxelwise`) no

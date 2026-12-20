@@ -1,14 +1,7 @@
 /* ---------- Albersdown: Bauhaus geometric system ---------- */
 
-/* Body text uses the local serif stack to keep offline vignettes small.
-   Bundled, latin-subset, variable-weight web fonts (OFL; see inst/fonts/LICENSE).
-   Referenced by relative path so html_vignette self-contained builds embed them
-   and the pkgdown site serves them locally — no third-party network requests. */
-@font-face { font-family: "Familjen Grotesk"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("fonts/familjen-grotesk.woff2") format("woff2"); }
-@font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/space-grotesk.woff2") format("woff2"); }
-@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("fonts/hanken-grotesk.woff2") format("woff2"); }
-@font-face { font-family: "Spline Sans Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("fonts/spline-sans-mono.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("fonts/jetbrains-mono.woff2") format("woff2"); }
+/* Uses local system font stacks so offline and CRAN vignettes stay compact
+   with no third-party network requests or bundled font binaries. */
 
 :root {
   /* Default direction = Homage (warm). `.preset-interaction` overrides to cool. */

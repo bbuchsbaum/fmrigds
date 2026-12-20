@@ -152,14 +152,16 @@ validate.gds_plan <- function(x, ...) {
 #' Explain a plan's operations in a tidy table
 #'
 #' @param plan A `gds_plan`
-#' @return A data.frame with one row per node (printed and returned invisibly)
+#' @param quiet Logical; if `TRUE`, suppress printing the summary table.
+#' @return A data.frame with one row per node (printed unless `quiet = TRUE`
+#'   and returned invisibly)
 #' @examples
 #' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
 #'                 beta = c(2, 4), var = c(1, 2))
 #' p <- gds(d, format = "tabular")
 #' explain_plan(reduce(p, "random"))
 #' @export
-explain_plan <- function(plan) {
+explain_plan <- function(plan, quiet = FALSE) {
   plan <- as_plan(plan)
   rows <- lapply(seq_along(plan$nodes), function(i) {
     n <- plan$nodes[[i]]
@@ -180,7 +182,7 @@ explain_plan <- function(plan) {
   })
   out <- do.call(rbind, rows)
   if (is.null(out)) out <- data.frame(index = integer(), op = character(), summary = character())
-  print(out)
+  if (!isTRUE(quiet)) print(out)
   invisible(out)
 }
 
