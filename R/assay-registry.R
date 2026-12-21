@@ -45,6 +45,8 @@ register_assay <- function(name,
 #' @param name Assay name
 #'
 #' @return Assay metadata list or NULL if not found
+#' @examples
+#' assay_info("beta")
 #' @export
 assay_info <- function(name) {
   .assay_registry[[name]]

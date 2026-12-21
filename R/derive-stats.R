@@ -64,13 +64,14 @@ derive_z <- function(arrays) {
     return(.z_from_two_sided_p(arrays$p) * sign(arrays$beta))
   }
 
-  # Derive p from F if available, then z if sign information exists
+  # Derive signed z from F on the log scale so large F values do not underflow
+  # pf() to 0 (and z to Inf).
   if (all(c("F", "df1", "df2") %in% names(arrays))) {
-    pF <- stats::pf(arrays$F, arrays$df1, arrays$df2, lower.tail = FALSE)
     if (!"beta" %in% names(arrays)) {
       stop("Cannot derive signed z from F without effect sign (beta); use p or Fisher/Lancaster combiners.", call. = FALSE)
     }
-    return(.z_from_two_sided_p(pF) * sign(arrays$beta))
+    log_pF <- stats::pf(arrays$F, arrays$df1, arrays$df2, lower.tail = FALSE, log.p = TRUE)
+    return(-stats::qnorm(log_pF - log(2), log.p = TRUE) * sign(arrays$beta))
   }
 
   stop("Cannot derive z: require {t, df} or {p, beta}", call. = FALSE)
@@ -84,16 +85,20 @@ derive_z <- function(arrays) {
 
 derive_p <- function(arrays) {
   if (all(c("t", "df") %in% names(arrays))) {
-    return(2 * stats::pt(-abs(arrays$t), arrays$df))
+    t <- arrays[["t"]]
+    df <- .broadcast_df(arrays[["df"]], dim(t))
+    return(2 * stats::pt(-abs(t), df))
   }
   if ("z" %in% names(arrays)) {
-    return(2 * stats::pnorm(-abs(arrays$z)))
+    return(2 * stats::pnorm(-abs(arrays[["z"]])))
   }
   if (all(c("F", "df1", "df2") %in% names(arrays))) {
-    return(stats::pf(arrays$F, arrays$df1, arrays$df2, lower.tail = FALSE))
+    return(stats::pf(arrays[["F"]], arrays[["df1"]], arrays[["df2"]], lower.tail = FALSE))
   }
   if (all(c("chi2", "df") %in% names(arrays))) {
-    return(stats::pchisq(arrays$chi2, arrays$df, lower.tail = FALSE))
+    chi2 <- arrays[["chi2"]]
+    df <- .broadcast_df(arrays[["df"]], dim(chi2))
+    return(stats::pchisq(chi2, df, lower.tail = FALSE))
   }
   stop("Cannot derive p: missing required assays", call. = FALSE)
 }
@@ -107,7 +112,10 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
 
   dims <- dim(var_source)
   n_target <- nrow(M)
-  df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  var_flat <- matrix(var_source, nrow = dims[1L], ncol = n_jk)
+  df_flat <- matrix(df_source, nrow = dims[1L], ncol = n_jk)
+  df_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   row_at <- .map_rows(M)
   for (i in seq_len(n_target)) {
@@ -115,20 +123,18 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
     idx <- row$idx
     if (!length(idx)) next
     w <- row$w
-
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        s2 <- var_source[idx, j, k]
-        df <- df_source[idx, j, k]
-        numerator <- (sum((w^2) * s2))^2
-        denominator <- sum((w^4) * (s2^2) / df)
-        if (!is.na(denominator)) {
-          df_out[i, j, k] <- if (denominator > 0) numerator / denominator else Inf
-        }
-      }
+    w2 <- w^2
+    w4 <- w2^2
+    s2 <- var_flat[idx, , drop = FALSE]
+    df_sub <- df_flat[idx, , drop = FALSE]
+    numerator <- (drop(crossprod(w2, s2)))^2
+    denominator <- drop(crossprod(w4, (s2^2) / df_sub))
+    ok <- is.finite(numerator) & is.finite(denominator) & denominator > 0
+    if (any(ok)) {
+      df_out[i, ok] <- numerator[ok] / denominator[ok]
     }
   }
-  df_out
+  array(df_out, dim = c(n_target, dims[2L], dims[3L]))
 }
 
 .shared_model_df <- function(map, df_source) {
@@ -150,14 +156,42 @@ aggregate_df_satterthwaite <- function(M, var_source, df_source) {
 }
 
 .broadcast_df <- function(df, target_dim) {
-  if (length(dim(df)) == 3) {
-    return(df)
+  if (length(dim(df)) == 3L) {
+    d <- dim(df)
+    if (identical(d, target_dim)) return(df)
+    if (d[1L] == 1L && d[2L] == target_dim[2L] && d[3L] == target_dim[3L]) {
+      return(df[rep(1L, target_dim[1L]), , , drop = FALSE])
+    }
+    if (d[1L] == target_dim[1L] && d[2L] == 1L && d[3L] == target_dim[3L]) {
+      return(df[, rep(1L, target_dim[2L]), , drop = FALSE])
+    }
+    if (d[1L] == target_dim[1L] && d[2L] == target_dim[2L] && d[3L] == 1L) {
+      return(df[, , rep(1L, target_dim[3L]), drop = FALSE])
+    }
+    stop("Incompatible 3D df dimensions for target array", call. = FALSE)
   }
-  if (length(dim(df)) == 2) {
-    return(array(df, dim = target_dim))
+  if (length(dim(df)) == 2L) {
+    d <- dim(df)
+    if (identical(d, target_dim[2:3])) {
+      return(aperm(array(df, dim = c(target_dim[2L], target_dim[3L], target_dim[1L])), c(3L, 1L, 2L)))
+    }
+    if (identical(d, target_dim[1:2])) {
+      return(array(df, dim = target_dim))
+    }
+    stop("Incompatible 2D df dimensions for target array", call. = FALSE)
   }
   if (is.null(dim(df))) {
-    return(array(df, dim = target_dim))
+    n <- length(df)
+    if (n == 1L) {
+      return(array(df, dim = target_dim))
+    }
+    if (n == target_dim[2L] && n != target_dim[1L]) {
+      return(array(rep(df, each = target_dim[1L]), dim = target_dim))
+    }
+    if (n == target_dim[1L] || n == prod(target_dim)) {
+      return(array(df, dim = target_dim))
+    }
+    stop("Incompatible vector df length for target array", call. = FALSE)
   }
   stop("Unsupported df dimensions", call. = FALSE)
 }

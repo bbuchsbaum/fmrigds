@@ -8,6 +8,8 @@
 #' @param template_id Optional template identifier string
 #'
 #' @return An object of class `c("space_voxel", "gds_space")`
+#' @examples
+#' space_voxel(c(2, 2, 1), diag(4), mask_idx = c(1, 4), storage = "packed")
 #' @export
 space_voxel <- function(dim,
                         affine,
@@ -44,6 +46,8 @@ space_voxel <- function(dim,
 #' @param membership Optional mapping (list or sparse matrix) from parcels to voxels
 #'
 #' @return Space object
+#' @examples
+#' space_parcels(c("frontal", "occipital"))
 #' @export
 space_parcels <- function(labels,
                           lookup = NULL,
@@ -71,6 +75,8 @@ space_parcels <- function(labels,
 #' @param template_id Optional template identifier
 #'
 #' @return Space object
+#' @examples
+#' space_surface(vertices = diag(3), faces = matrix(1:3, nrow = 1), hemi = "L")
 #' @export
 space_surface <- function(vertices,
                           faces,
@@ -106,6 +112,8 @@ space_surface <- function(vertices,
 #' @param voxel_space Optional reference voxel space descriptor
 #'
 #' @return Space object
+#' @examples
+#' space_basis(k = 3, basis_name = "PCA")
 #' @export
 space_basis <- function(k,
                         basis_name = NULL,
@@ -150,8 +158,20 @@ space_basis <- function(k,
     if (!is.numeric(mask_idx)) {
       stop("`mask_idx` must be numeric", call. = FALSE)
     }
+    if (any(!is.finite(mask_idx)) || any(mask_idx != as.integer(mask_idx))) {
+      stop("`mask_idx` must contain finite integer indices", call. = FALSE)
+    }
     if (any(mask_idx < 1L) || any(mask_idx > prod(dim))) {
       stop("`mask_idx` contains indices out of range", call. = FALSE)
+    }
+    if (anyDuplicated(mask_idx)) {
+      stop("`mask_idx` must not contain duplicate voxel indices", call. = FALSE)
+    }
+    if (!is.null(mask_bitmap)) {
+      active <- which(as.vector(mask_bitmap))
+      if (!identical(as.integer(mask_idx), as.integer(active))) {
+        stop("`mask_idx` must match the active voxels in `mask_bitmap` in mask order", call. = FALSE)
+      }
     }
   }
   invisible(NULL)
@@ -160,6 +180,9 @@ space_basis <- function(k,
 #'
 #' @param labels Character vector of sample labels
 #' @return Space object of type "sample_labels"
+#' @examples
+#' s <- space_sample_labels(c("left", "right"))
+#' s$labels
 #' @export
 space_sample_labels <- function(labels) {
   if (!is.character(labels) || !length(labels)) {

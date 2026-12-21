@@ -19,3 +19,9 @@ Updated plan
 \description{
 Record a derivation operation in a plan
 }
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+assay(compute(derive(p, "se")), "se")
+}

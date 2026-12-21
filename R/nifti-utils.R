@@ -18,6 +18,12 @@
 #'   file paths, expected to return a character vector of contrast labels.
 #'
 #' @return A data.frame with columns `file`, `subject`, and `contrast`.
+#' @examples
+#' root <- tempfile("maps_")
+#' dir.create(file.path(root, "sub-01"), recursive = TRUE)
+#' invisible(file.create(file.path(root, "sub-01", "cope1.nii.gz")))
+#' find_maps(root, subject_fun = function(p) basename(dirname(p)))
+#' unlink(root, recursive = TRUE)
 #' @export
 find_maps <- function(root,
                       pattern = "\\.nii(\\.gz)?$",

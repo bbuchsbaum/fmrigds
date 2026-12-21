@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Post-hoc corrections and spatial FDR}
@@ -422,7 +421,6 @@ the same region would be reported with the same q = `r fmt_p(sq_vals[6])`.
 Spatial FDR gains power when the grouping matches real structure, because
 evidence pooled across neighbouring locations strengthens the signal. Check
 the per-ROI p-values before interpreting any single location.
-
 
 ### Requirements for spatial FDR
 

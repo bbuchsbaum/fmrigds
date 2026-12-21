@@ -70,6 +70,7 @@
     }
   }, add = TRUE)
 
+  .check_source_axes(plan, handle)
   state <- initialize(context)
   run <- tryCatch(
     {
@@ -167,16 +168,20 @@
 }
 
 .read_examination_block <- function(adapter, handle, plan, assays, block) {
-  columns <- plan$meta$adapter_columns %||% list(
-    effect_cols = NULL,
-    subject_col = NULL,
-    sample_col = NULL,
-    contrast_col = NULL
-  )
-  adapter$read(
+  columns <- .source_columns(plan)
+  caps <- adapter$capabilities %||% list()
+  read_block <- block
+  fallback <- list()
+  for (axis in c("sample", "subject", "contrast")) {
+    if (!is.null(block[[axis]]) && !isTRUE(caps[[paste0(axis, "_blocks")]])) {
+      fallback[[axis]] <- block[[axis]]
+      read_block[[axis]] <- NULL
+    }
+  }
+  arrays <- adapter$read(
     handle,
     assays = assays,
-    block = block,
+    block = read_block,
     effect_cols = columns$effect_cols,
     subject_col = columns$subject_col,
     sample_col = columns$sample_col,
@@ -188,6 +193,13 @@
     contrast_matrix = plan$meta$contrast_matrix %||% NULL,
     contrast_names = plan$meta$contrast_names %||% NULL
   )
+  if (length(fallback) && length(arrays)) {
+    i <- fallback$sample %||% seq_len(dim(arrays[[1L]])[1L])
+    j <- fallback$subject %||% seq_len(dim(arrays[[1L]])[2L])
+    k <- fallback$contrast %||% seq_len(dim(arrays[[1L]])[3L])
+    arrays <- lapply(arrays, function(a) a[i, j, k, drop = FALSE])
+  }
+  arrays
 }
 
 .apply_examination_block_prefix <- function(arrays,

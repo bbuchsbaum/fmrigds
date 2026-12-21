@@ -46,3 +46,15 @@ views show subject-by-diagnostic summaries or the residual geometry. When
 \code{subject} is supplied, the retained observed, expected, predictive-residual,
 and deletion maps are shown for that subject.
 }
+\examples{
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  set.seed(1)
+  g <- as_gds(
+    list(beta = array(rnorm(30), c(5, 6, 1)), var = array(0.2, c(5, 6, 1))),
+    subjects = paste0("s", 1:6), contrasts = "c1"
+  )
+  exam <- examine_group(g, method = "fixed")
+  p <- plot(exam)
+  inherits(p, "ggplot")
+}
+}

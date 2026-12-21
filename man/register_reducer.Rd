@@ -17,7 +17,8 @@ register_reducer(
   extra_inputs = character(),
   optional_provides = character(),
   uses_space = FALSE,
-  allow_unknown_options = FALSE
+  allow_unknown_options = FALSE,
+  subject_options = integer()
 )
 }
 \arguments{
@@ -68,6 +69,12 @@ as \code{opts$space}, unless the caller supplied one.}
 \item{allow_unknown_options}{Logical; whether this reducer explicitly accepts
 option names beyond \code{options_schema}. Use only for
 custom reducers that intentionally interpret an open-ended option list.}
+
+\item{subject_options}{Named integer vector identifying the subject dimension
+of positional options, for example \code{c(w = 1L, signs = 2L)} for a weight
+vector and a matrix with subjects in columns. Use zero for an invariant
+option. When subject order changes, undeclared options with an extent
+matching the subject count are ambiguous and cause an error.}
 }
 \value{
 Invisibly, the registered reducer \code{name}.

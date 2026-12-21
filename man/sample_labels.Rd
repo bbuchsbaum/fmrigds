@@ -15,3 +15,8 @@ Character vector of sample labels
 \description{
 Extract sample labels from a GDS object
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+sample_labels(g)
+}

@@ -5,6 +5,10 @@
 #' @param x A `gds` or `gds_plan`
 #' @param ... Additional arguments ignored.
 #' @return Invisibly returns `x` (and prints a summary)
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' explain(g)
 #' @export
 explain <- function(x) UseMethod("explain")
 
@@ -99,6 +103,10 @@ explain.gds_plan <- function(x) {
 #' @param x A `gds`, `gds_plan`, or `image_catalog`
 #' @param ... Additional arguments passed to methods
 #' @return TRUE if valid; otherwise errors with a descriptive message
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' validate(g)
 #' @export
 validate <- function(x, ...) UseMethod("validate")
 
@@ -144,9 +152,16 @@ validate.gds_plan <- function(x, ...) {
 #' Explain a plan's operations in a tidy table
 #'
 #' @param plan A `gds_plan`
-#' @return A data.frame with one row per node (printed and returned invisibly)
+#' @param quiet Logical; if `TRUE`, suppress printing the summary table.
+#' @return A data.frame with one row per node (printed unless `quiet = TRUE`
+#'   and returned invisibly)
+#' @examples
+#' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+#'                 beta = c(2, 4), var = c(1, 2))
+#' p <- gds(d, format = "tabular")
+#' explain_plan(reduce(p, "random"))
 #' @export
-explain_plan <- function(plan) {
+explain_plan <- function(plan, quiet = FALSE) {
   plan <- as_plan(plan)
   rows <- lapply(seq_along(plan$nodes), function(i) {
     n <- plan$nodes[[i]]
@@ -167,7 +182,7 @@ explain_plan <- function(plan) {
   })
   out <- do.call(rbind, rows)
   if (is.null(out)) out <- data.frame(index = integer(), op = character(), summary = character())
-  print(out)
+  if (!isTRUE(quiet)) print(out)
   invisible(out)
 }
 
@@ -176,16 +191,25 @@ explain_plan <- function(plan) {
 #' Executes the plan with a small sample block to quickly inspect shapes or
 #' values. If `assays` is provided, returns raw arrays from the adapter stage
 #' (pre-operations); otherwise returns a realised GDS of the small block after
-#' applying plan nodes.
+#' applying plan nodes. Preview skips all output writes.
 #'
 #' @param plan A `gds_plan` or object coercible via [as_plan()]
 #' @param n Number of samples to preview (from start)
 #' @param assays Optional assays to request as raw arrays
 #'
 #' @return Either a list of arrays (when `assays` provided) or a small `gds`
+#' @examples
+#' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+#'                 beta = c(2, 4), var = c(1, 2))
+#' p <- gds(d, format = "tabular")
+#' target <- tempfile(fileext = ".csv")
+#' preview(write_out(p, target, "csv"), n = 1)
+#' stopifnot(!file.exists(target))
 #' @export
 preview <- function(plan, n = 3, assays = NULL) {
   plan <- as_plan(plan)
+  # Even the sample-count fallback may execute the plan.
+  plan$nodes <- Filter(function(node) node$op != "write", plan$nodes)
   n_total <- .preview_sample_count(plan)
   n <- min(as.integer(n), n_total)
   blk <- list(sample = seq_len(n))

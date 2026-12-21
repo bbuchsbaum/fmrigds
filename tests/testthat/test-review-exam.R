@@ -49,8 +49,8 @@
 }
 
 test_that("as_fmri_frame regenerates stale projection IDs after reduce()", {
-  skip_if_not_installed("fmridataset")
-  skip_if_not_installed("multidesign")
+  skip_if_not_installed("fmridataset", minimum_version = "0.12.0")
+  skip_if_not_installed("multidesign", minimum_version = "0.2.0")
   fixture <- .review_projection_frame()
   g <- as_gds(fixture$frame)
   reduced <- compute(one_sample(g))
@@ -73,8 +73,8 @@ test_that("as_fmri_frame regenerates stale projection IDs after reduce()", {
 })
 
 test_that("as_fmri_frame does not misattach stored IDs after a subject reorder", {
-  skip_if_not_installed("fmridataset")
-  skip_if_not_installed("multidesign")
+  skip_if_not_installed("fmridataset", minimum_version = "0.12.0")
+  skip_if_not_installed("multidesign", minimum_version = "0.2.0")
   fixture <- .review_projection_frame()
   g <- as_gds(fixture$frame)
   reordered <- suppressWarnings(
@@ -298,8 +298,8 @@ test_that("dense voxel storage with a mask bitmap uses the full grid", {
 })
 
 test_that("as_fmri_frame keeps dense voxel GDS support on the full grid", {
-  skip_if_not_installed("fmridataset")
-  skip_if_not_installed("multidesign")
+  skip_if_not_installed("fmridataset", minimum_version = "0.12.0")
+  skip_if_not_installed("multidesign", minimum_version = "0.2.0")
   bitmap <- array(c(TRUE, FALSE, TRUE, TRUE), c(2, 2, 1))
   g <- new_gds(
     list(beta = array(seq_len(4 * 2), c(4, 2, 1)), var = array(1, c(4, 2, 1))),

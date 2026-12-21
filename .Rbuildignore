@@ -32,3 +32,6 @@
 ^sprint_plan\.md$
 ^cran-comments\.md$
 ^codecov\.yml$
+^UPSTREAM-ISSUES-from-fmrireg\.md$
+^Rplots\.pdf$
+(^|/)\.DS_Store$

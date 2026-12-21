@@ -87,6 +87,21 @@
 #'   and `col_data`, or use `options$group` directly.
 #' - Common options include `n_perm`, `seed`, `alternative`, and for
 #'   `"perm:twosample"` `variance = "welch"` or `"pooled"`.
+#' - Supplied `options$signs` and `options$group_mat` must be nonempty numeric
+#'   matrices with exactly one column per subject and entries -1/+1 or 0/1.
+#'   Each relabelling must preserve the observed group sizes. `NA` and
+#'   `NaN` are missing. Infinite outcomes are rejected.
+#' - A statistic is undefined when there are too few observations or its
+#'   standard error is zero. Undefined observed tests return missing values.
+#'   `p_perm` counts only defined draws at that feature, adding one to the
+#'   numerator and denominator for the observation. With no defined draws
+#'   the result is one. This conditions the test on being estimable.
+#' - Each joint draw uses the maximum over the same family of features,
+#'   including those untestable under the observed assignment. Undefined
+#'   statistics contribute no exceedance (an empty maximum is minus infinity).
+#'   `p_fwer` uses all joint draws and is bounded below by `p_perm`.
+#'   The resampling scheme must be exchangeable under the null, including
+#'   the pattern of missing observations.
 #' - Outputs include `t_g`, parametric `p_g`, permutation `p_perm`, and
 #'   max-statistic family-wise `p_fwer`. The maximum is taken in the direction
 #'   of `alternative` (max t for `"greater"`, max -t for `"less"`, max |t| for
@@ -106,7 +121,7 @@
 #'   scale) or the t statistic itself (`"t"`, as in FSL randomise).
 #' - TFCE: `tfce_H` (default 2), `tfce_E` (0.5) and `tfce_dh` (0.1); the
 #'   integral is evaluated at heights `dh, 2 dh, ...` up to the map maximum,
-#'   exactly as in [neurothresh::tfce_transform()].
+#'   exactly as in `neurothresh::tfce_transform()`.
 #' - Clusters: the cluster-forming threshold is `options$cluster_threshold` on
 #'   the scale of the spatial statistic, or `options$cluster_p` (default
 #'   0.001), a one-tailed p converted with that scale (`qnorm` for z, `qt` with
@@ -117,12 +132,11 @@
 #' - Tails: `"greater"` uses positive clusters/TFCE, `"less"` negative ones,
 #'   `"two.sided"` both; the two-sided null takes each permutation's maximum
 #'   over both tails.
-#' - Missing data: subjects with non-finite values are dropped voxel by voxel.
-#'   A voxel with fewer than `options$min_subjects` (default 2) finite
-#'   subjects, or zero variance, has no statistic: it is excluded from the
-#'   mask for TFCE and clustering (it never exceeds a threshold and does not
-#'   connect its neighbours), and its spatial assays are `NA`.
-#' - p-values are `(1 + #{null >= observed}) / (1 + n_null)`; the observed
+#' - Within each map, voxels below `options$min_subjects` (default 2)
+#'   or with zero variance do not connect clusters or enter TFCE. Their
+#'   observed spatial assays are missing when the observed t is undefined.
+#' - Spatial p-values use all draws, with one added to both the exceedance
+#'   count and the draw count for the observation. The observed
 #'   (all +1) sign vector is never part of the null. With generated signs,
 #'   `n_perm` null flips are drawn; a user-supplied `options$signs` whose first
 #'   row is all +1 has that row excluded.
@@ -200,6 +214,14 @@
 #'
 #' @return Updated plan
 #' @seealso [gds()], [compute()], [as_plan()], [new_gds()], [gds_source()]
+#' @examples
+#' d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+#'                  contrast = "task", stringsAsFactors = FALSE)
+#' d$beta <- 1:6
+#' d$var <- 1
+#' plan <- gds(d, format = "tabular")
+#' fit <- compute(reduce(plan, method = "fixed"))
+#' assay(fit, "beta_g")
 #' @export
 reduce <- function(x,
                    method = c("fixed", "random", "stouffer", "fisher"),

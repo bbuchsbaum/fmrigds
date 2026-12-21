@@ -17,3 +17,9 @@ A \code{\link[=as_plan]{gds_plan}} (for plans/sources) or a \code{\link{gds}} (f
 \description{
 Attach contrast-level metadata to a plan or GDS
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+p <- with_contrast_data(g, data.frame(condition = "visual", row.names = "task"))
+contrast_data(p)
+}

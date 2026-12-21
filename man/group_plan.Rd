@@ -42,3 +42,30 @@ reading imaging assays. Numerical values are read only by \code{\link[=compute]{
 bounded feature blocks, and dispatched through the selected reducer's frame
 execution contract.
 }
+\examples{
+if (requireNamespace("fmridataset", quietly = TRUE) &&
+    requireNamespace("multidesign", quietly = TRUE) &&
+    utils::packageVersion("fmridataset") >= "0.12.0" &&
+    utils::packageVersion("multidesign") >= "0.2.0") {
+  obs <- data.frame(
+    .obs_id = paste0("o", 1:6),
+    subject = factor(rep(c("s1", "s2", "s3"), each = 2)),
+    cond = factor(rep(c("a", "b"), 3))
+  )
+  sp <- fmridataset::index_space(2L, ids = c("p1", "p2"))
+  fr <- fmridataset::fmri_frame(
+    assays = list(
+      beta = fmridataset::memory_source(matrix(rnorm(12), 6, 2)),
+      variance = fmridataset::memory_source(matrix(0.2, 6, 2))
+    ),
+    observations = obs,
+    features = fmridataset::feature_axis(
+      data.frame(.feature_id = fmridataset::feature_ids(sp)),
+      space = sp
+    )
+  )
+  des <- multidesign::design_spec(fixed = ~ cond, random = ~ 1 | subject)
+  gp <- group_plan(fr, des, method = "lmm:ri_knownvar")
+  gp$method
+}
+}

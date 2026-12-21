@@ -4,10 +4,13 @@
 \alias{load_plan}
 \title{Load a plan from JSON}
 \usage{
-load_plan(file)
+load_plan(file, trusted = FALSE)
 }
 \arguments{
 \item{file}{JSON file produced by \link{save_plan}}
+
+\item{trusted}{Allow legacy R-serialized map payloads. This may execute code
+embedded in a crafted legacy file; use only for a trusted file.}
 }
 \value{
 A \code{gds_plan}. A warning is issued when the digest stored in the file
@@ -18,9 +21,16 @@ Load a plan from JSON
 }
 \section{Security}{
 
-Sparse operators, map families and \code{map_linear} objects are restored with
-\code{\link[base:serialize]{base::unserialize()}}, which can execute arbitrary code embedded in a
-crafted file. Only call \code{load_plan()} on files you created or otherwise
-trust.
+Current plan files use only JSON type envelopes and do not deserialize R
+objects. Older files can contain ASCII R serializations for map families and
+are refused by default. To open a known-safe legacy file, set \code{trusted = TRUE}.
 }
 
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+path <- tempfile(fileext = ".json")
+save_plan(reduce(p, "fixed"), path)
+assay(compute(load_plan(path)), "beta_g")
+}

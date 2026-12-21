@@ -39,3 +39,10 @@ The function does not impose any file naming convention. Instead, callers
 can provide optional \code{subject_fun} and \code{contrast_fun} hooks to derive
 subject and contrast labels from file paths.
 }
+\examples{
+root <- tempfile("maps_")
+dir.create(file.path(root, "sub-01"), recursive = TRUE)
+invisible(file.create(file.path(root, "sub-01", "cope1.nii.gz")))
+find_maps(root, subject_fun = function(p) basename(dirname(p)))
+unlink(root, recursive = TRUE)
+}

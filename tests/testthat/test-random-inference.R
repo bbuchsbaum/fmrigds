@@ -133,3 +133,22 @@ test_that("REML has the equal-variance closed form, including small groups", {
     expect_equal(observed$tau2, max(0, stats::var(y) - 0.5), tolerance = 1e-7)
   }
 })
+
+test_that("REML compares separated likelihood peaks on unequal variance scales", {
+  y <- c(-.65214, -27.138, -117.874, 1.99688, .04199, .99673)
+  v <- c(.16899, 232.0824, 386.3691, 5.05162, .006729, .033485)
+  # Independent restricted likelihood using adjacent differences.
+  D <- diff(diag(length(y)))
+  u <- D %*% y
+  ll <- function(tau) {
+    V <- D %*% diag(v + tau) %*% t(D)
+    -.5 * (as.numeric(determinant(V, logarithm = TRUE)$modulus) + drop(crossprod(u, solve(V, u))))
+  }
+  lower <- stats::optimize(ll, c(0, 1), maximum = TRUE)
+  upper <- stats::optimize(ll, c(100, 10000), maximum = TRUE)
+  expect_gt(upper$objective, lower$objective + 5)
+  fit <- compute(reduce(.random_inference_gds(rbind(y), rbind(v)), "random",
+                        options = list(tau2 = "REML")))
+  expect_equal(assay(fit, "tau2")[1], upper$maximum, tolerance = 1e-6)
+  expect_equal(assay(fit, "beta_g")[1], stats::weighted.mean(y, 1 / (v + upper$maximum)), tolerance = 1e-6)
+})

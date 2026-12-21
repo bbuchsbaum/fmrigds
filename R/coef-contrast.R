@@ -120,8 +120,8 @@ coef_contrast <- function(x,
       est <- array(0, dim = dims)
       for (t in used) est <- est + w[[t]] * coef_of(t)
       v <- .coef_contrast_quadform(w, w, used, used, cov_lookup)
-      se <- sqrt(v)
-      se[!is.finite(v) | v <= 0] <- NA_real_
+      v_pos <- ifelse(is.finite(v) & v > 0, v, NA_real_)
+      se <- sqrt(v_pos)
       tz <- est / se
       lab <- labels[r]
       out[[paste0("contrast:", lab)]] <- est
@@ -139,6 +139,9 @@ coef_contrast <- function(x,
       out[[paste0("p_contrast:", lab)]] <- p
     }
   } else {
+    if (qr(Cm)$rank < q) {
+      stop("`C` rows must be linearly independent when joint = TRUE.", call. = FALSE)
+    }
     used <- terms[colSums(Cm != 0) > 0]
     est <- lapply(seq_len(q), function(r) {
       e <- array(0, dim = dims)
@@ -155,9 +158,11 @@ coef_contrast <- function(x,
       b <- vapply(est, `[`, numeric(1), e)
       M <- matrix(vapply(S, `[`, numeric(1), e), q, q)
       if (!all(is.finite(b)) || !all(is.finite(M))) next
-      sol <- tryCatch(solve(M, b), error = function(err) NULL)
-      if (is.null(sol)) next
-      W[e] <- sum(b * sol)
+      M <- 0.5 * (M + t(M))
+      R <- tryCatch(chol(M), error = function(err) NULL)
+      if (is.null(R)) next
+      y_sol <- backsolve(R, b, transpose = TRUE)
+      W[e] <- sum(y_sol * y_sol)
     }
     W[!is.finite(W) | W < 0] <- NA_real_
     lab <- labels[1L]
@@ -253,8 +258,23 @@ coef_contrast <- function(x,
   arrays <- x$assays
   att <- .coef_contrast_attachment_cov(x, dims)
   terms <- sub("^coef:", "", grep("^coef:", names(arrays), value = TRUE))
-  pair_keys <- outer(terms, terms, function(u, w) paste0("cov:", u, ":", w))
-  key_unique <- function(key) sum(pair_keys == key) <= 1L
+  # Count distinct unordered term pairs {u, w} that map to each cov: key so
+  # a single symmetric pair (e.g. a and a:a where cov:a:a:a == cov:a:a:a) is
+  # not falsely flagged as colliding with itself.
+  key_counts <- new.env(parent = emptyenv())
+  n_t <- length(terms)
+  for (i in seq_len(n_t)) {
+    for (j in i:n_t) {
+      ks <- unique(c(
+        paste0("cov:", terms[i], ":", terms[j]),
+        paste0("cov:", terms[j], ":", terms[i])
+      ))
+      for (k in ks) {
+        key_counts[[k]] <- (key_counts[[k]] %||% 0L) + 1L
+      }
+    }
+  }
+  key_unique <- function(key) (key_counts[[key]] %||% 0L) <= 1L
   function(a, b) {
     keys <- unique(c(paste0("cov:", a, ":", b), paste0("cov:", b, ":", a)))
     present <- keys[vapply(keys, function(k) !is.null(arrays[[k]]), logical(1))]

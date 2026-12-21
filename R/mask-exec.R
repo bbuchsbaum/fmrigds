@@ -14,9 +14,14 @@ apply_mask_policy <- function(node, arrays, space) {
   idx <- which(keep)
   if (!length(idx)) stop("Mask removed all samples", call. = FALSE)
 
-  arrays <- lapply(arrays, function(a) a[idx, , , drop = FALSE])
+  arrays <- lapply(arrays, function(a) {
+    sub_a <- a[idx, , , drop = FALSE]
+    if (isTRUE(attr(a, "synthetic_unit_variance"))) {
+      attr(sub_a, "synthetic_unit_variance") <- TRUE
+    }
+    sub_a
+  })
   space <- .update_space_after_mask(space, idx)
-  arrays <- .sync_derived(arrays)
 
   list(arrays = arrays, space = space, subset = list(samples = idx))
 }
@@ -82,16 +87,24 @@ apply_mask_policy <- function(node, arrays, space) {
 
 .update_space_after_mask <- function(space, idx) {
   if (inherits(space, "space_voxel")) {
-    if (!is.null(space$mask_idx)) {
-      space$mask_idx <- space$mask_idx[idx]
+    if (identical(space$storage, "packed") && !is.null(space$mask_idx)) {
+      space$mask_idx <- as.integer(space$mask_idx[idx])
     } else {
-      space$mask_idx <- idx
+      space$mask_idx <- as.integer(idx)
     }
     space$storage <- "packed"
     space$mask_bitmap <- NULL
+    return(space)
   }
-  if (inherits(space, "space_parcels") || inherits(space, "space_sample_labels")) {
-    space$labels <- space$labels[idx]
+  if (inherits(space, "space_parcels")) {
+    lookup <- space$lookup
+    if (is.data.frame(lookup) && nrow(lookup) == length(space$labels)) {
+      lookup <- lookup[idx, , drop = FALSE]
+    }
+    return(space_parcels(labels = space$labels[idx], lookup = lookup, membership = NULL))
+  }
+  if (inherits(space, "space_sample_labels")) {
+    return(space_sample_labels(labels = space$labels[idx]))
   }
   space
 }

@@ -1,0 +1,51 @@
+diff --git a/R/design_spec.R b/R/design_spec.R
+index ba51ea1..350c5c6 100644
+--- a/R/design_spec.R
++++ b/R/design_spec.R
+@@ -149,7 +149,7 @@ mv <- function(block, components = NULL) {
+ 
+ .resolve_mv_block <- function(frame, call, observations, environment) {
+   target <- paste(deparse(call[[2L]], width.cutoff = 500L), collapse = "")
+-  observation_blocks <- fmridataset::obs_blocks(frame)
++  observation_blocks <- fmridataset::observation_blocks(frame)
+   alignment <- "observation"
+   row_index <- seq_len(nrow(observations))
+ 
+diff --git a/tests/testthat/test-design-spec.R b/tests/testthat/test-design-spec.R
+index 0af6458..f5363f4 100644
+--- a/tests/testthat/test-design-spec.R
++++ b/tests/testthat/test-design-spec.R
+@@ -12,7 +12,7 @@
+     components = data.frame(.component_id = c("translation", "rotation")),
+     role = "confound"
+   )
+-  stimulus <- list(
++  stimulus <- fmridataset::entity_frame(
+     key = "stimulus_id",
+     data = data.frame(
+       stimulus_id = c("i1", "i2", "i3"),
+@@ -57,7 +57,7 @@ test_that("compile_design matches an explicit dense reference", {
+   )
+   compiled <- compile_design(frame, spec)
+   observations <- fmridataset::observations(frame)
+-  motion <- fmridataset::axis_block_data(fmridataset::obs_blocks(frame)$motion)
++  motion <- fmridataset::axis_block_data(fmridataset::observation_blocks(frame)$motion)
+   stimuli <- frame$entities$stimulus
+   stimulus_index <- match(observations$stimulus_id, stimuli$data$stimulus_id)
+   visual <- fmridataset::axis_block_data(stimuli$blocks$visual_pca)[stimulus_index, 1:2]
+@@ -113,13 +113,13 @@ test_that("entity blocks lift lazily and track stable component IDs", {
+ 
+ test_that("compiled designs remain correct after synchronized row views", {
+   frame <- .design_frame_fixture()
+-  view <- fmridataset::filter_obs(frame, Fac1 == "A")
++  view <- fmridataset::filter_observations(frame, Fac1 == "A")
+   compiled <- compile_design(
+     view,
+     design_spec(~ Fac2 + mv(motion, "rotation"))
+   )
+   data <- fmridataset::observations(view)
+-  rotation <- fmridataset::axis_block_data(fmridataset::obs_blocks(view)$motion)[, 2L]
++  rotation <- fmridataset::axis_block_data(fmridataset::observation_blocks(view)$motion)[, 2L]
+   reference <- stats::model.matrix(
+     ~ Fac2 + mv__motion__rotation,
+     data = transform(data, mv__motion__rotation = rotation)

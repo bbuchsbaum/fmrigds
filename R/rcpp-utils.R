@@ -41,7 +41,7 @@
 # Compiled kernels look up Rcpp runtime callables (e.g. RNGScope) via
 # R_GetCCallable("Rcpp", ...), which fails unless the Rcpp namespace is loaded;
 # a failed lookup inside a static initializer then hangs every later call.
-# Rcpp is only in LinkingTo, so make sure its namespace is loaded at load time.
+# Make sure the Rcpp namespace is loaded before compiled kernels execute.
 .ensure_rcpp_runtime <- function() {
   pkg <- "Rcpp"
   if (!isNamespaceLoaded(pkg)) {

@@ -17,6 +17,25 @@ inline arma::mat symmetrize_pd_input(const arma::mat& x) {
   return 0.5 * (x + x.t());
 }
 
+// Invert a small p x p symmetric positive-definite information matrix with an
+// explicit relative eigenvalue floor so rank-deficient designs never pass due
+// to +1e-16 BLAS/FMA roundoff (e.g., Apple Accelerate dgemm).
+inline bool invert_spd_checked(const arma::mat& x, arma::mat& inv_out, double& logdet_out) {
+  arma::mat S = symmetrize_pd_input(x);
+  if (!S.is_finite()) return false;
+  arma::vec evals;
+  if (!arma::eig_sym(evals, S) || evals.is_empty()) return false;
+  const double max_ev = evals.max();
+  const double min_ev = evals.min();
+  if (!finite_lmm(max_ev) || !finite_lmm(min_ev) || max_ev <= 0.0 ||
+      min_ev <= 1e-12 * std::max(1.0, max_ev)) {
+    return false;
+  }
+  if (!arma::inv_sympd(inv_out, S) || !inv_out.is_finite()) return false;
+  logdet_out = arma::accu(arma::log(evals));
+  return finite_lmm(logdet_out);
+}
+
 struct LmmRiStats {
   bool ok;
   double logdetV;
@@ -54,40 +73,37 @@ LmmRiStats lmm_ri_stats(const arma::mat& Y, const arma::mat& X, const int n_repe
   const uword n_obs = Y.n_rows;
   const uword B = Y.n_cols;
   const uword p = X.n_cols;
-  if (n_repeat <= 0 || (n_obs % static_cast<uword>(n_repeat)) != 0) {
+  if (X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat <= 0 || (n_obs % static_cast<uword>(n_repeat)) != 0) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
   const uword n_subject = n_obs / static_cast<uword>(n_repeat);
   const double lam = std::max(lambda, 0.0);
   const double a = (lam <= 0.0) ? 0.0 : lam / (1.0 + lam * static_cast<double>(n_repeat));
 
-  arma::mat XtVinvX(p, p, arma::fill::zeros);
-  arma::mat XtVinvY(p, B, arma::fill::zeros);
-  arma::rowvec yVinvY(B, arma::fill::zeros);
+  // Vectorized block-Sherman-Morrison: V_s^{-1} = I - a * 1 1^T, so
+  // X' V^{-1} X = X'X - a * Sx' Sx, X' V^{-1} Y = X'Y - a * Sx' Sy,
+  // and y' V^{-1} y = colSums(Y^2) - a * colSums(Sy^2), without copying per-subject blocks.
+  arma::mat XtVinvX = X.t() * X;
+  arma::mat XtVinvY = X.t() * Y;
+  arma::rowvec yVinvY = arma::sum(Y % Y, 0);
 
-  for (uword s = 0; s < n_subject; ++s) {
-    const uword start = s * static_cast<uword>(n_repeat);
-    const uword end = start + static_cast<uword>(n_repeat) - 1;
-    arma::mat Xb = X.rows(start, end);
-    arma::mat Yb = Y.rows(start, end);
-    arma::rowvec sumX = arma::sum(Xb, 0);
-    arma::rowvec sumY = arma::sum(Yb, 0);
-    arma::mat VinvXb = Xb.each_row() - a * sumX;
-    arma::mat VinvYb = Yb.each_row() - a * sumY;
-    XtVinvX += Xb.t() * VinvXb;
-    XtVinvY += Xb.t() * VinvYb;
-    yVinvY += arma::sum(Yb % VinvYb, 0);
+  if (a > 0.0) {
+    arma::mat Sx(n_subject, p, arma::fill::zeros);
+    arma::mat Sy(n_subject, B, arma::fill::zeros);
+    for (uword s = 0; s < n_subject; ++s) {
+      const uword start = s * static_cast<uword>(n_repeat);
+      const uword end = start + static_cast<uword>(n_repeat) - 1;
+      Sx.row(s) = arma::sum(X.rows(start, end), 0);
+      Sy.row(s) = arma::sum(Y.rows(start, end), 0);
+    }
+    XtVinvX -= a * (Sx.t() * Sx);
+    XtVinvY -= a * (Sx.t() * Sy);
+    yVinvY -= a * arma::sum(Sy % Sy, 0);
   }
 
-  arma::mat XtVinvX_sym = symmetrize_pd_input(XtVinvX);
   arma::mat Ainv;
-  if (!arma::inv_sympd(Ainv, XtVinvX_sym)) {
-    return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
-  }
-
-  double logdetA = NA_REAL, signA = NA_REAL;
-  arma::log_det(logdetA, signA, XtVinvX_sym);
-  if (!finite_lmm(logdetA) || signA <= 0.0) {
+  double logdetA = NA_REAL;
+  if (!invert_spd_checked(XtVinvX, Ainv, logdetA)) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
 
@@ -102,7 +118,7 @@ LmmLowRankStats lmm_lowrank_stats(const arma::mat& Y, const arma::mat& X, const 
   const uword n_repeat = U_block.n_rows;
   const uword q = U_block.n_cols;
 
-  if (n_repeat == 0 || (n_obs % n_repeat) != 0) {
+  if (X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat == 0 || (n_obs % n_repeat) != 0) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
 
@@ -146,15 +162,9 @@ LmmLowRankStats lmm_lowrank_stats(const arma::mat& Y, const arma::mat& X, const 
     yVinvY += arma::sum(Yb % VinvYb, 0);
   }
 
-  arma::mat XtVinvX_sym = symmetrize_pd_input(XtVinvX);
   arma::mat Ainv;
-  if (!arma::inv_sympd(Ainv, XtVinvX_sym)) {
-    return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
-  }
-
-  double logdetA = NA_REAL, signA = NA_REAL;
-  arma::log_det(logdetA, signA, XtVinvX_sym);
-  if (!finite_lmm(logdetA) || signA <= 0.0) {
+  double logdetA = NA_REAL;
+  if (!invert_spd_checked(XtVinvX, Ainv, logdetA)) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::mat(), arma::rowvec(), static_cast<int>(n_obs), NA_INTEGER};
   }
 
@@ -172,7 +182,7 @@ LmmKnownVarStats lmm_knownvar_stats(const arma::vec& y,
   const uword n_repeat = U_block.n_rows;
   const uword q = U_block.n_cols;
 
-  if (sampling_var.n_elem != n_obs || X.n_rows != n_obs || n_repeat == 0 ||
+  if (sampling_var.n_elem != n_obs || X.n_rows != n_obs || p == 0 || n_obs <= p || n_repeat == 0 ||
       (n_obs % n_repeat) != 0 || !sampling_var.is_finite() ||
       arma::any(sampling_var <= 0.0) || !finite_lmm(residual_var) ||
       residual_var < 0.0) {
@@ -227,15 +237,9 @@ LmmKnownVarStats lmm_knownvar_stats(const arma::vec& y,
     yVinvY += arma::dot(yb, Vinvyb);
   }
 
-  arma::mat XtVinvX_sym = symmetrize_pd_input(XtVinvX);
   arma::mat Ainv;
-  if (!arma::inv_sympd(Ainv, XtVinvX_sym)) {
-    return {false, NA_REAL, NA_REAL, arma::mat(), arma::vec(), NA_REAL,
-            static_cast<int>(n_obs), NA_INTEGER};
-  }
-  double logdetA = NA_REAL, signA = NA_REAL;
-  arma::log_det(logdetA, signA, XtVinvX_sym);
-  if (!finite_lmm(logdetA) || signA <= 0.0 || !finite_lmm(logdetV)) {
+  double logdetA = NA_REAL;
+  if (!invert_spd_checked(XtVinvX, Ainv, logdetA) || !finite_lmm(logdetV)) {
     return {false, NA_REAL, NA_REAL, arma::mat(), arma::vec(), NA_REAL,
             static_cast<int>(n_obs), NA_INTEGER};
   }

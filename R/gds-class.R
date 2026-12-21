@@ -26,8 +26,19 @@ new_gds <- function(assays,
 
   col_data <- .normalise_col_data(col_data, subjects)
   row_data <- .normalise_row_data(row_data, dims[1L])
+  # Resolve identifiers once, before subsetting can turn automatic row
+  # numbers into explicit names. Writers can then use the assay row order.
+  labels <- space$labels
+  if (ncol(row_data) && length(labels) == dims[1L] && !anyNA(labels) && !anyDuplicated(labels)) {
+    if (.row_names_info(row_data, 1L) < 0L) {
+      rownames(row_data) <- labels
+    } else if (all(labels %in% rownames(row_data))) {
+      row_data <- row_data[labels, , drop = FALSE]
+    }
+  }
 
   metadata <- utils::modifyList(gds_metadata(), metadata)
+  if (isTRUE(attr(assays[["var"]], "synthetic_unit_variance"))) metadata$synthetic_var <- TRUE
 
   structure(
     list(
@@ -62,6 +73,8 @@ new_gds <- function(assays,
 #'
 #' @return Metadata list
 #' @name gds_metadata
+#' @examples
+#' gds_metadata(units = list(beta = "percent signal change"))$units
 #' @export
 gds_metadata <- function(schema_version = "0.1.0",
                          units = list(),
@@ -171,6 +184,10 @@ add_provenance_node <- function(metadata,
 #' @param x A GDS object
 #'
 #' @return Named list of 3D arrays
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' names(assays(g))
 #' @export
 assays <- function(x) UseMethod("assays")
 
@@ -184,6 +201,10 @@ assays.gds <- function(x) x$assays
 #' @param ... Additional arguments
 #'
 #' @return A 3D array
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' assay(g, "beta")[, , 1]
 #' @export
 assay <- function(x, name = "beta", ...) UseMethod("assay")
 
@@ -268,6 +289,10 @@ list_assays <- function(x, reducer = NULL, info = TRUE) {
 #' @param ... Additional arguments passed to methods.
 #'
 #' @return A space object
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' space(g)$labels
 #' @export
 space <- function(x, ...) UseMethod("space")
 
@@ -295,6 +320,11 @@ space.default <- function(x, ...) {
 #' @param x A GDS object
 #'
 #' @return Character vector of subject IDs
+#' @examples
+#' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+#'                 beta = c(2, 4), var = c(1, 2))
+#' p <- gds(d, format = "tabular")
+#' subjects(p)
 #' @export
 subjects <- function(x) UseMethod("subjects")
 
@@ -319,6 +349,11 @@ subjects.gds_plan <- function(x) {
 #' @param ... Passed to [stats::contrasts()] by the default method.
 #'
 #' @return Character vector of contrast names
+#' @examples
+#' d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+#'                 beta = c(2, 4), var = c(1, 2))
+#' p <- gds(d, format = "tabular")
+#' contrasts(p)
 #' @export
 contrasts <- function(x, ...) UseMethod("contrasts")
 
@@ -360,6 +395,11 @@ contrasts.gds_plan <- function(x, ...) {
 #' @param x A GDS object
 #'
 #' @return Data frame with subject-level metadata
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_col_data(g, data.frame(age = c(42, 36), row.names = c("a", "b")))
+#' col_data(p)
 #' @export
 col_data <- function(x) UseMethod("col_data")
 
@@ -376,6 +416,11 @@ col_data.gds_plan <- function(x) {
 #' @param x A GDS object
 #'
 #' @return Data frame with sample-level metadata
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_row_data(g, data.frame(region = c("L", "R"), row.names = c("left", "right")))
+#' row_data(p)
 #' @export
 row_data <- function(x) UseMethod("row_data")
 
@@ -392,6 +437,11 @@ row_data.gds_plan <- function(x) {
 #' @param x A GDS object or plan
 #'
 #' @return Data frame with one row per contrast/repeated-measure level
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_contrast_data(g, data.frame(condition = "visual", row.names = "task"))
+#' contrast_data(p)
 #' @export
 contrast_data <- function(x) UseMethod("contrast_data")
 
@@ -412,6 +462,10 @@ contrast_data.gds_plan <- function(x) {
 #' @param x A GDS object or plan
 #'
 #' @return Character vector of sample labels
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' sample_labels(g)
 #' @export
 sample_labels <- function(x) UseMethod("sample_labels")
 
@@ -431,6 +485,11 @@ sample_labels.gds_plan <- function(x) {
 #' @param vars Candidate column names searched in `row_data(x)`
 #'
 #' @return A vector of group labels or `NULL` when unavailable
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' rd <- data.frame(feature_group = c("L", "R"), row.names = sample_labels(g))
+#' sample_groups(with_row_data(g, rd))
 #' @export
 sample_groups <- function(x, vars = c("feature_group", "spatial_group", "group", "parcel", "parcel_id")) UseMethod("sample_groups")
 
@@ -447,6 +506,10 @@ sample_groups.gds_plan <- sample_groups.gds
 #' @param x A GDS object
 #'
 #' @return Metadata list
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' metadata(g)$schema_version
 #' @export
 metadata <- function(x) UseMethod("metadata")
 
@@ -612,7 +675,7 @@ metadata.gds <- function(x) x$metadata
 
   if (!is.null(space)) {
     if (!is.null(space$labels)) {
-      if (synthetic && .is_positional_sample_labels(space$labels, n_samples)) {
+      if (synthetic) {
         return(NULL)
       }
       return(as.character(space$labels))

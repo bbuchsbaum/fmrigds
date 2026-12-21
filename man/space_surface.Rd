@@ -21,3 +21,6 @@ Space object
 \description{
 Create a surface space descriptor
 }
+\examples{
+space_surface(vertices = diag(3), faces = matrix(1:3, nrow = 1), hemi = "L")
+}

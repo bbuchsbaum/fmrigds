@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Getting started with fmrigds}
@@ -763,11 +762,11 @@ catalog <- image_catalog(
   path_regex = "sub-(?<subject>[^/]+)"
 )
 
-# Tell fmrigds which files are betas and which are standard errors
+# Tell fmrigds which files are betas and which are variances
 catalog <- catalog |>
   map_assays(
-    beta = "cope[0-9]+\\.nii",
-    se   = "varcope[0-9]+\\.nii"
+    beta = "^cope1[.]nii",
+    var  = "^varcope1[.]nii"
   )
 
 # Convert to a GDS plan, applying a group mask

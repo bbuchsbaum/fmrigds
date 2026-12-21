@@ -110,6 +110,8 @@ register_posthoc <- function(name,
 #'
 #' @param name Method identifier (e.g., "fdr:bh")
 #' @return A list with fields `name`, `fun`, `requires`, `provides`, or `NULL` if not found
+#' @examples
+#' get_posthoc("fdr:bh")$name
 #' @export
 get_posthoc <- function(name) {
   .gds_posthoc[[name]]
@@ -118,6 +120,8 @@ get_posthoc <- function(name) {
 #' List registered post-hoc methods
 #' @return A sorted character vector of registered post-hoc method names.
 #' @seealso [posthoc-methods] for what each method outputs.
+#' @examples
+#' list_posthoc()
 #' @export
 list_posthoc <- function() {
   sort(ls(.gds_posthoc))

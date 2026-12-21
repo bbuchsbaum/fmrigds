@@ -317,8 +317,9 @@ test_that("lmm:ri uses between-subject df for between-subject terms", {
   df_inter <- as.numeric(assay(out, "df_coef:groupB:condition")[, 1, 1])
   expect_equal(df_group, c(18, 18))
   expect_equal(df_int, c(18, 18))
-  expect_equal(df_cond, c(76, 76))
-  expect_equal(df_inter, c(76, 76))
+  # Pinheiro & Bates containment within-subject df = N*(K-1) - p_within = 20*3 - 2 = 58
+  expect_equal(df_cond, c(58, 58))
+  expect_equal(df_inter, c(58, 58))
   expect_equal(as.numeric(assay(out, "df_res")[, 1, 1]), c(76, 76))
 
   t_group <- as.numeric(assay(out, "t_coef:groupB")[, 1, 1])

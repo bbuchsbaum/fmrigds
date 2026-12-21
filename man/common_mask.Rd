@@ -14,7 +14,9 @@ common_mask(g1, g2, rule = c("intersection", "union"))
 \item{rule}{Either "intersection" or "union"}
 }
 \value{
-A list with integer indices \code{idx1} and \code{idx2} for subsetting each
+A list with integer indices \code{idx1} and \code{idx2} for subsetting each.
+For a union, missing voxels have \code{NA} indices and are filled with \code{NA}
+by \code{\link[=apply_common_mask]{apply_common_mask()}}. Both grids must share a voxel-to-world affine.
 }
 \description{
 Compute a common mask between two spaces

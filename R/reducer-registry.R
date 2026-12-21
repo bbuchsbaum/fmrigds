@@ -39,6 +39,11 @@
 #' @param uses_space Logical; if `TRUE` the engine passes the realised sample
 #'   space (e.g. a [space_voxel()] with the voxel grid and mask) to the kernel
 #'   as `opts$space`, unless the caller supplied one.
+#' @param subject_options Named integer vector identifying the subject dimension
+#'   of positional options, for example `c(w = 1L, signs = 2L)` for a weight
+#'   vector and a matrix with subjects in columns. Use zero for an invariant
+#'   option. When subject order changes, undeclared options with an extent
+#'   matching the subject count are ambiguous and cause an error.
 #' @return Invisibly, the registered reducer `name`.
 #' @export
 register_reducer <- function(name,
@@ -53,7 +58,15 @@ register_reducer <- function(name,
                              extra_inputs = character(),
                              optional_provides = character(),
                              uses_space = FALSE,
-                             allow_unknown_options = FALSE) {
+                             allow_unknown_options = FALSE,
+                             subject_options = integer()) {
+  if (length(subject_options) &&
+      (!is.numeric(subject_options) || is.null(names(subject_options)) ||
+       anyNA(names(subject_options)) || any(!nzchar(names(subject_options))) ||
+       anyDuplicated(names(subject_options)) || any(!is.finite(subject_options)) ||
+       any(subject_options < 0 | subject_options != floor(subject_options)))) {
+    stop("subject_options must contain named, nonnegative integer dimensions.", call. = FALSE)
+  }
   stopifnot(is.character(name), length(name) == 1L, is.function(fun))
   options_schema <- options_schema %||% list()
   if (!is.list(options_schema)) {
@@ -83,6 +96,7 @@ register_reducer <- function(name,
     requires = as.character(requires),
     provides = as.character(provides),
     options_schema = options_schema,
+    subject_options = subject_options,
     allow_unknown_options = isTRUE(allow_unknown_options),
     input_shape = input_shape,
     model_contract = model_contract,
@@ -185,6 +199,8 @@ register_reducer <- function(name,
 #' @param name Reducer name
 #'
 #' @return Reducer list or NULL if not found
+#' @examples
+#' get_reducer("meta:fe")$requires
 #' @export
 get_reducer <- function(name) {
   .gds_reducers[[name]]
@@ -193,6 +209,8 @@ get_reducer <- function(name) {
 #' List registered reducers
 #' @return A sorted character vector of registered reducer names.
 #' @seealso [list_assays()] to preview a reducer's output assays.
+#' @examples
+#' grep("^meta:", list_reducers(), value = TRUE)
 #' @export
 list_reducers <- function() {
   sort(ls(.gds_reducers))

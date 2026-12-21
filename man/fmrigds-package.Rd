@@ -40,6 +40,6 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Brad Buchsbaum \email{brad.buchsbaum@gmail.com}
+\strong{Maintainer}: Brad Buchsbaum \email{brad.buchsbaum@gmail.com} [copyright holder]
 
 }

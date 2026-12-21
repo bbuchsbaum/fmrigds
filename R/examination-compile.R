@@ -187,11 +187,11 @@ compile_examination_plan <- function(x,
   if (!isTRUE(caps$sample_blocks) || !isTRUE(caps$persistent_handle)) {
     reasons <- c(reasons, "adapter lacks persistent sample-block scanning")
   }
-  if (length(axes$selection$subject) != source_dims[["subject"]] &&
+  if (!identical(as.integer(axes$selection$subject), seq_len(source_dims[["subject"]])) &&
       !isTRUE(caps$subject_blocks)) {
     reasons <- c(reasons, "adapter cannot select subject blocks")
   }
-  if (length(axes$selection$contrast) != source_dims[["contrast"]] &&
+  if (!identical(as.integer(axes$selection$contrast), seq_len(source_dims[["contrast"]])) &&
       !isTRUE(caps$contrast_blocks)) {
     reasons <- c(reasons, "adapter cannot select contrast blocks")
   }

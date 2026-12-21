@@ -1,6 +1,6 @@
 # Map execution -----------------------------------------------------------
 
-apply_map_to <- function(node, arrays) {
+apply_map_to <- function(node, arrays, source_space = NULL) {
   combine <- node$combine
   if (!is.null(combine)) {
     combine <- match.arg(combine, c("stouffer", "fisher"))
@@ -12,6 +12,7 @@ apply_map_to <- function(node, arrays) {
     if (!is.null(map_obj$by_subject)) {
       stop("Subject-specific maps require align(); call align() before map_to().", call. = FALSE)
     }
+    .check_declared_map_spaces(map_obj, source_space, node$target_space)
   } else {
     map <- map_obj
   }
@@ -35,6 +36,32 @@ apply_map_to <- function(node, arrays) {
   list(arrays = arrays, space = node$target_space)
 }
 
+.check_declared_map_spaces <- function(map, source_space, target_space) {
+  if (!is.null(source_space) && !.same_map_space(map$from, source_space)) {
+    stop("map_to(): declared map source space does not match the current sample axis (including its order). Rebuild the map for the current space.", call. = FALSE)
+  }
+  if (!.same_map_space(map$to, target_space)) {
+    stop("map_to(): declared map target space does not match target_space (including its order).", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+.same_map_space <- function(x, y) {
+  if (is.character(x) || is.character(y)) return(identical(x, y))
+  if (!(inherits(x, "gds_space") && inherits(y, "gds_space"))) return(FALSE)
+  if (!identical(x$type, y$type)) return(FALSE)
+  if (inherits(x, "space_sample_labels") || inherits(x, "space_parcels")) {
+    return(identical(as.character(x$labels), as.character(y$labels)))
+  }
+  if (inherits(x, "space_voxel")) {
+    return(identical(as.integer(x$dim), as.integer(y$dim)) &&
+      isTRUE(all.equal(x$affine, y$affine, tolerance = 1e-8, check.attributes = FALSE)) &&
+      identical(as.integer(x$mask_idx %||% seq_len(prod(x$dim))),
+                as.integer(y$mask_idx %||% seq_len(prod(y$dim)))))
+  }
+  identical(x, y)
+}
+
 .check_map_columns <- function(map, arrays, context = "map_to()") {
   n_samples <- if (length(arrays)) dim(arrays[[1L]])[1L] else NA_integer_
   if (!is.na(n_samples) && ncol(map) != n_samples) {
@@ -52,11 +79,11 @@ apply_map_to <- function(node, arrays) {
 }
 
 .map_with_effect_scale <- function(arrays, map, uncertainty) {
-  var_source <- arrays$var
-  df_source <- arrays$df
+  var_source <- arrays[["var"]]
+  df_source <- arrays[["df"]]
   had_stats <- any(c("z", "p") %in% names(arrays))
 
-  res <- .map_effect_variance(map, arrays$beta, arrays$var, uncertainty)
+  res <- .map_effect_variance(map, arrays[["beta"]], arrays[["var"]], uncertainty)
 
   out <- list(beta = res$beta, var = res$var)
   if (!is.null(df_source)) {
@@ -114,60 +141,58 @@ apply_map_to <- function(node, arrays) {
 
 .combine_stouffer <- function(arrays, map) {
   row_at <- .map_rows(map)
-  dims <- dim(arrays$z)
+  z_arr <- arrays[["z"]]
+  dims <- dim(z_arr)
   n_target <- nrow(map)
-  z_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  z_flat <- matrix(z_arr, nrow = dims[1L], ncol = n_jk)
+  z_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   for (i in seq_len(n_target)) {
     row <- row_at(i)
     w <- row$w
     idx <- row$idx
+    if (!length(idx)) next
     denom <- sum(w^2)
     if (denom <= 0) next
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        z_out[i, j, k] <- sum(w * arrays$z[idx, j, k]) / sqrt(denom)
-      }
-    }
+    z_out[i, ] <- drop(crossprod(w, z_flat[idx, , drop = FALSE])) / sqrt(denom)
   }
 
+  z_out <- array(z_out, dim = c(n_target, dims[2L], dims[3L]))
   arrays$z <- z_out
   arrays$p <- 2 * stats::pnorm(-abs(z_out))
   arrays
 }
 
 .combine_fisher <- function(arrays, map) {
+  has_z <- "z" %in% names(arrays)
+  if (!has_z) .validate_combiner_p(arrays[["p"]])
   row_at <- .map_rows(map)
-  dims <- if ("z" %in% names(arrays)) dim(arrays$z) else dim(arrays$p)
+  z_arr <- arrays[["z"]]
+  p_arr <- arrays[["p"]]
+  dims <- if (has_z) dim(z_arr) else dim(p_arr)
   n_target <- nrow(map)
-  chi_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  df_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
-  log_p_out <- array(NA_real_, dim = c(n_target, dims[2], dims[3]))
+  n_jk <- dims[2L] * dims[3L]
+  log_p_flat <- if (has_z) {
+    matrix(log(2) + stats::pnorm(-abs(z_arr), log.p = TRUE), nrow = dims[1L], ncol = n_jk)
+  } else {
+    matrix(log(p_arr), nrow = dims[1L], ncol = n_jk)
+  }
+  chi_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
+  df_out <- matrix(NA_real_, nrow = n_target, ncol = n_jk)
 
   for (i in seq_len(n_target)) {
     idx <- row_at(i)$idx
     if (!length(idx)) next
-    for (j in seq_len(dims[2])) {
-      for (k in seq_len(dims[3])) {
-        if ("z" %in% names(arrays)) {
-          # Work on the log scale so far-tail z values do not underflow to
-          # p = 0 (which would make chi2 infinite).
-          log_p <- log(2) + stats::pnorm(-abs(arrays$z[idx, j, k]), log.p = TRUE)
-        } else {
-          log_p <- log(arrays$p[idx, j, k])
-        }
-        chi <- -2 * sum(log_p)
-        df_val <- 2 * length(log_p)
-        chi_out[i, j, k] <- chi
-        df_out[i, j, k] <- df_val
-        log_p_out[i, j, k] <- stats::pchisq(chi, df_val, lower.tail = FALSE, log.p = TRUE)
-      }
-    }
+    chi_out[i, ] <- -2 * colSums(log_p_flat[idx, , drop = FALSE])
+    df_out[i, ] <- 2 * length(idx)
   }
 
-  arrays$chi2 <- chi_out
-  arrays$df <- df_out
-  arrays$p <- exp(log_p_out)
-  arrays$z <- stats::qnorm(log_p_out - log(2), lower.tail = FALSE, log.p = TRUE)
+  log_p_out <- stats::pchisq(chi_out, df_out, lower.tail = FALSE, log.p = TRUE)
+  out_dim <- c(n_target, dims[2L], dims[3L])
+  arrays$chi2 <- array(chi_out, dim = out_dim)
+  arrays$df <- array(df_out, dim = out_dim)
+  arrays$p <- array(exp(log_p_out), dim = out_dim)
+  arrays$z <- array(stats::qnorm(log_p_out - log(2), lower.tail = FALSE, log.p = TRUE), dim = out_dim)
   arrays
 }

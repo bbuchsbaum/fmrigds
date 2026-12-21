@@ -7,6 +7,8 @@
 #'
 #' @return A mask policy object
 #' @name MaskPolicy
+#' @examples
+#' MaskPolicy(rule = "threshold", threshold = 0.75)
 #' @export
 MaskPolicy <- function(scope = c("group", "subject"),
                        rule = c("intersection", "union", "threshold", "custom"),
@@ -26,6 +28,12 @@ MaskPolicy <- function(scope = c("group", "subject"),
 #' @param policy Mask policy created by [MaskPolicy()]
 #'
 #' @return Updated plan
+#' @examples
+#' beta <- array(c(1, NA, 2, 3), dim = c(2, 2, 1))
+#' var <- array(0.1, dim = c(2, 2, 1))
+#' g <- as_gds(list(beta = beta, var = var), subjects = c("s1", "s2"), contrasts = "c1")
+#' masked <- mask(g, MaskPolicy(rule = "intersection")) |> compute()
+#' dim(assay(masked, "beta"))
 #' @export
 mask <- function(x, policy = MaskPolicy()) {
   if (!inherits(policy, "gds_mask_policy")) {

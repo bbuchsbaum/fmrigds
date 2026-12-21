@@ -41,3 +41,22 @@ An \code{fmri_frame} marked with a versioned statistical-result schema.
 \description{
 Construct a standardized statistical result frame
 }
+\examples{
+if (requireNamespace("fmridataset", quietly = TRUE) &&
+    requireNamespace("multidesign", quietly = TRUE) &&
+    utils::packageVersion("fmridataset") >= "0.12.0" &&
+    utils::packageVersion("multidesign") >= "0.2.0") {
+  sp <- fmridataset::index_space(2L, ids = c("p1", "p2"))
+  ax <- fmridataset::feature_axis(
+    data.frame(.feature_id = fmridataset::feature_ids(sp)),
+    space = sp
+  )
+  rf <- result_frame(
+    assays = list(estimate = matrix(c(1, 2), 1, 2)),
+    observations = data.frame(.obs_id = "intercept"),
+    features = ax,
+    method = "ols:voxelwise"
+  )
+  inherits(rf, "fmri_frame")
+}
+}

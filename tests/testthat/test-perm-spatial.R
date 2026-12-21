@@ -109,7 +109,7 @@ test_that("one sign matrix drives every null; observed row excluded", {
 test_that("results do not depend on the thread count", {
   fx <- .sp_fixture(seed = 5L)
   a <- .sp_run(fx$g, n_perm = 60L, seed = 2L, spatial = c("tfce", "cluster"), threads = 1L)
-  b <- .sp_run(fx$g, n_perm = 60L, seed = 2L, spatial = c("tfce", "cluster"), threads = 3L)
+  b <- .sp_run(fx$g, n_perm = 60L, seed = 2L, spatial = c("tfce", "cluster"), threads = 2L)
   for (nm in names(assays(a))) expect_equal(assay(a, nm), assay(b, nm), info = nm)
   expect_equal(.sp_att(a)$null, .sp_att(b)$null)
 })

@@ -17,3 +17,9 @@ A \code{\link[=as_plan]{gds_plan}} (for plans/sources) or a \code{\link{gds}} (f
 \description{
 Attach subject-level covariates to a plan or GDS
 }
+\examples{
+g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+             space_sample_labels(c("left", "right")), c("a", "b"), "task")
+p <- with_col_data(g, data.frame(age = c(42, 36), row.names = c("a", "b")))
+col_data(p)
+}

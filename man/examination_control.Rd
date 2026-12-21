@@ -54,3 +54,7 @@ An object of class \code{gds_examination_control}.
 review, staging, and numerical settings used by \code{\link[=examine_group]{examine_group()}}. Keeping
 these settings in a typed object makes defaults visible and reproducible.
 }
+\examples{
+ctrl <- examination_control(block_size = 512L, retain_n = 3L)
+ctrl$block_size
+}

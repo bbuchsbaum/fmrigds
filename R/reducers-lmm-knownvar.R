@@ -54,8 +54,10 @@
 }
 
 .lmm_knownvar_start <- function(y, sampling_var, W_block, kind, covariance) {
-  observed_var <- stats::var(y)
+  observed_var <- if (length(y) > 1L) stats::var(y) else NA_real_
+  if (!is.finite(observed_var)) observed_var <- 0
   sampling_scale <- stats::median(sampling_var)
+  if (!is.finite(sampling_scale)) sampling_scale <- 1e-8
   total_scale <- max(observed_var, sampling_scale, 1e-8)
   excess_scale <- max(observed_var - sampling_scale, 0.1 * total_scale, 1e-8)
   residual_var <- 0.35 * excess_scale
@@ -172,8 +174,29 @@
   }
 
   if (is.null(best)) {
+    # Fallback to bounded-penalty Nelder-Mead if L-BFGS-B failed on all starts
+    fn_pen <- function(par) {
+      if (any(par < bounds$lower | par > bounds$upper)) return(Inf)
+      fn(par)
+    }
+    for (start in starts) {
+      start <- pmin(pmax(start, bounds$lower), bounds$upper)
+      opt <- tryCatch(
+        stats::optim(start, fn_pen, method = "Nelder-Mead", control = list(maxit = 500)),
+        error = function(e) NULL
+      )
+      if (is.null(opt) || !is.finite(opt$value)) next
+      if (opt$value < best_value) {
+        best <- opt
+        best_value <- opt$value
+      }
+    }
+  }
+
+  if (is.null(best)) {
     stop("Failed to optimize known-variance LMM covariance", call. = FALSE)
   }
+  best$upper_pinned <- any(best$par >= bounds$upper - 1e-3)
   best
 }
 
@@ -204,7 +227,7 @@
   fit_out$t_coef <- fit_out$coef / fit_out$se_coef
   fit_out$p_coef <- 2 * stats::pt(-abs(fit_out$t_coef), df = fit_out$df_res)
   fit_out$components <- components
-  fit_out$converged <- as.numeric(identical(opt$convergence, 0L))
+  fit_out$converged <- as.numeric(identical(opt$convergence, 0L) && !isTRUE(opt$upper_pinned))
   fit_out
 }
 
@@ -218,6 +241,9 @@
   }
   if (!identical(dim(beta), dim(sampling_var)) || length(dim(beta)) != 3L) {
     stop(method, " expects aligned beta and var arrays [sample x subject x contrast]", call. = FALSE)
+  }
+  if (as.integer(design$n_repeat) < 2L) {
+    stop(method, " requires at least 2 repeated contrasts per subject.", call. = FALSE)
   }
   Y <- .stack_joint_beta_cube(beta)
   S <- .stack_joint_beta_cube(sampling_var)
@@ -261,7 +287,7 @@
     fit_out$corr_intercept_slope <- rep(NA_real_, n_samples)
   }
 
-  for (j in which(valid)) {
+  for (j in if (nrow(design$X) > p) which(valid) else integer(0)) {
     sample_fit <- .lmm_fit_knownvar_sample(
       Y[, j],
       S[, j],

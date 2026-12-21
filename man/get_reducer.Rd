@@ -15,3 +15,6 @@ Reducer list or NULL if not found
 \description{
 Get reducer by name
 }
+\examples{
+get_reducer("meta:fe")$requires
+}

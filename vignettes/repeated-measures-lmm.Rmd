@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Repeated-measures mixed models}
@@ -512,9 +511,9 @@ enter the group model, use a `*_knownvar` method and audit the variance model;
 the unweighted methods are not measurement-error or inverse-variance
 meta-analytic LMMs. For the distinction between ordinary and
 precision-weighted two-stage group analysis, see
-[Mumford and Nichols (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2719771/)
+[Mumford and Nichols (2009)](https://doi.org/10.1016/j.neuroimage.2009.05.034)
 and
-[Chen et al. (2012)](https://pmc.ncbi.nlm.nih.gov/articles/PMC3404516/).
+[Chen et al. (2012)](https://doi.org/10.1016/j.neuroimage.2011.12.060).
 
 ## Should variance components be pooled or fitted voxelwise?
 

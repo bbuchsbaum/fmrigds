@@ -15,3 +15,6 @@ Adapter list
 \description{
 Retrieve a registered adapter
 }
+\examples{
+get_adapter("tabular")$capabilities
+}

@@ -54,3 +54,11 @@ Create a Group Data Set (GDS)
 
 Adapter front door for building a plan
 }
+\examples{
+d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+                 contrast = "task", stringsAsFactors = FALSE)
+d$beta <- 1:6
+d$var <- 1
+plan <- gds(d, format = "tabular")
+subjects(plan)
+}

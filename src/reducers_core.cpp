@@ -3,6 +3,11 @@
 // [[Rcpp::plugins(openmp)]]
 
 #include <RcppArmadillo.h>
+#include "perm_moments.h"
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
 #ifdef _OPENMP
   #include <omp.h>
 #endif
@@ -13,6 +18,20 @@ using arma::vec;
 using arma::uword;
 
 inline bool finite_(double x) { return std::isfinite(x); }
+
+// Package-local OpenMP thread count: never mutates the process-wide OpenMP
+// default via omp_set_num_threads(), so other packages in the session are
+// unaffected and runtime changes to options(fmrigds.threads) take effect via
+// per-pragma num_threads(...).
+static int g_fmrigds_omp_threads = 2;
+
+int fmrigds_omp_threads() {
+#ifdef _OPENMP
+  return g_fmrigds_omp_threads > 0 ? g_fmrigds_omp_threads : 1;
+#else
+  return 1;
+#endif
+}
 
 // Runtime control of OpenMP threads.
 //
@@ -25,13 +44,108 @@ inline bool finite_(double x) { return std::isfinite(x); }
 // [[Rcpp::export(rng = false)]]
 void set_omp_threads(SEXP n) {
   const int nn = Rf_asInteger(n);
-#ifdef _OPENMP
   if (nn != NA_INTEGER && nn > 0) {
-    omp_set_num_threads(nn);
+    g_fmrigds_omp_threads = nn;
   }
-#else
-  (void)nn; // suppress unused warning when OpenMP is not enabled
-#endif
+}
+
+// Pure-C++, exception-free diagonal-scaled pivoted Cholesky inverse for small
+// symmetric positive-definite matrices. Runs safely inside OpenMP loops without
+// calling LAPACK/BLAS SVD or throwing Armadillo exceptions.
+inline bool inv_spd_pivoted(const arma::mat& G, arma::mat& A, double rel_tol = 1e-12) {
+  const uword p = G.n_rows;
+  if (p == 0 || G.n_cols != p) return false;
+
+  std::vector<double> d(p);
+  for (uword j = 0; j < p; ++j) {
+    const double diag_j = G(j, j);
+    if (!std::isfinite(diag_j) || !(diag_j > 0.0)) return false;
+    d[j] = std::sqrt(diag_j);
+  }
+
+  std::vector<double> C(p * p, 0.0);
+  for (uword i = 0; i < p; ++i) {
+    C[i * p + i] = 1.0;
+    for (uword j = i + 1; j < p; ++j) {
+      const double gij = 0.5 * (G(i, j) + G(j, i));
+      if (!std::isfinite(gij)) return false;
+      const double cij = gij / (d[i] * d[j]);
+      if (!std::isfinite(cij)) return false;
+      C[i * p + j] = cij;
+      C[j * p + i] = cij;
+    }
+  }
+
+  std::vector<uword> piv(p);
+  std::vector<double> diag_rem(p, 1.0);
+  std::vector<double> L(p * p, 0.0);
+  for (uword j = 0; j < p; ++j) piv[j] = j;
+
+  for (uword r = 0; r < p; ++r) {
+    uword q = r;
+    double max_val = diag_rem[r];
+    for (uword j = r + 1; j < p; ++j) {
+      if (diag_rem[j] > max_val) {
+        max_val = diag_rem[j];
+        q = j;
+      }
+    }
+    if (!std::isfinite(max_val) || max_val <= rel_tol) return false;
+
+    if (q != r) {
+      std::swap(piv[r], piv[q]);
+      std::swap(diag_rem[r], diag_rem[q]);
+      for (uword k = 0; k < r; ++k) {
+        std::swap(L[r * p + k], L[q * p + k]);
+      }
+    }
+
+    const double lrr = std::sqrt(diag_rem[r]);
+    if (!std::isfinite(lrr) || !(lrr > 0.0)) return false;
+    L[r * p + r] = lrr;
+
+    for (uword i = r + 1; i < p; ++i) {
+      double s = C[piv[i] * p + piv[r]];
+      for (uword k = 0; k < r; ++k) {
+        s -= L[i * p + k] * L[r * p + k];
+      }
+      const double lir = s / lrr;
+      if (!std::isfinite(lir)) return false;
+      L[i * p + r] = lir;
+      diag_rem[i] -= lir * lir;
+    }
+  }
+
+  // Forward substitution: L * Linv = I
+  std::vector<double> Linv(p * p, 0.0);
+  for (uword j = 0; j < p; ++j) {
+    Linv[j * p + j] = 1.0 / L[j * p + j];
+    for (uword i = j + 1; i < p; ++i) {
+      double s = 0.0;
+      for (uword k = j; k < i; ++k) {
+        s += L[i * p + k] * Linv[k * p + j];
+      }
+      Linv[i * p + j] = -s / L[i * p + i];
+    }
+  }
+
+  // Unpermute and unscale: A(piv[i], piv[j]) = (Linv^T * Linv)(i, j) / (d[piv[i]] * d[piv[j]])
+  A.set_size(p, p);
+  for (uword i = 0; i < p; ++i) {
+    for (uword j = i; j < p; ++j) {
+      double s = 0.0;
+      for (uword k = j; k < p; ++k) {
+        s += Linv[k * p + i] * Linv[k * p + j];
+      }
+      const uword pi = piv[i];
+      const uword pj = piv[j];
+      const double aij = s / (d[pi] * d[pj]);
+      if (!std::isfinite(aij)) return false;
+      A(pi, pj) = aij;
+      A(pj, pi) = aij;
+    }
+  }
+  return true;
 }
 
 // ----- Fixed-Effects meta (beta/var) -----
@@ -44,10 +158,19 @@ Rcpp::List meta_fe_cpp(const arma::mat& beta, const arma::mat& var,
                        const int tail = 0) {
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
   NumericVector mu(B), var_mu(B), se_mu(B), z(B), p(B), Q(B), I2(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double sw = 0.0, wy = 0.0;
@@ -71,22 +194,25 @@ Rcpp::List meta_fe_cpp(const arma::mat& beta, const arma::mat& var,
     double se_b  = std::sqrt(var_b);
 
     double Qb = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        double r = y - mu_b;
-        Qb += w * r * r;
+    double I2b = 0.0;
+    if (k > 1) {
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / std::max(v, eps);
+          double r = y - mu_b;
+          Qb += w * r * r;
+        }
       }
+      I2b = (Qb > eps) ? std::max(0.0, (Qb - (k - 1.0)) / Qb) : 0.0;
     }
-    double I2b = (Qb > eps) ? std::max(0.0, (Qb - (k - 1.0)) / Qb) : 0.0;
     double zb = (se_b > 0.0) ? (mu_b / se_b) : NA_REAL;
     double pb = NA_REAL;
     if (finite_(zb)) {
-      if (tail == 0)      pb = 2.0 * R::pnorm(-std::fabs(zb), 0.0, 1.0, 1, 0);
-      else if (tail == 1) pb = R::pnorm(zb, 0.0, 1.0, 1, 0);
-      else                pb = R::pnorm(zb, 0.0, 1.0, 0, 0);
+      if (tail == 0)      pb = std::erfc(std::fabs(zb) / std::sqrt(2.0));
+      else if (tail == 1) pb = 0.5 * std::erfc(-zb / std::sqrt(2.0));
+      else                pb = 0.5 * std::erfc(zb / std::sqrt(2.0));
     }
 
     mu[b]     = mu_b;
@@ -118,10 +244,19 @@ Rcpp::List meta_re_dl_cpp(const arma::mat& beta, const arma::mat& var,
                           const int tail = 0) {
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
   NumericVector mu(B), var_mu(B), se_mu(B), z(B), p(B), Q(B), I2(B), tau2(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double sw = 0.0, wy = 0.0, sum_w2 = 0.0;
@@ -142,17 +277,22 @@ Rcpp::List meta_re_dl_cpp(const arma::mat& beta, const arma::mat& var,
     double mu_fe = wy / sw;
 
     double Qb = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        double r = y - mu_fe;
-        Qb += w * r * r;
+    double t2 = 0.0;
+    double I2b = 0.0;
+    if (k > 1) {
+      for (uword i = 0; i < S; ++i) {
+        double y = beta(i, b);
+        double v = var(i, b);
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          double w = 1.0 / std::max(v, eps);
+          double r = y - mu_fe;
+          Qb += w * r * r;
+        }
       }
+      double C = sw - (sum_w2 / sw);
+      t2 = (C > eps) ? std::max(0.0, (Qb - (k - 1.0)) / C) : 0.0;
+      I2b = (Qb > eps) ? std::max(0.0, (Qb - (k - 1.0)) / Qb) : 0.0;
     }
-    double C = sw - (sum_w2 / sw);
-    double t2 = std::max(0.0, (Qb - (k - 1.0)) / std::max(C, eps));
 
     double sws = 0.0, wys = 0.0;
     for (uword i = 0; i < S; ++i) {
@@ -171,14 +311,12 @@ Rcpp::List meta_re_dl_cpp(const arma::mat& beta, const arma::mat& var,
     double var_re = 1.0 / sws;
     double se_re  = std::sqrt(var_re);
 
-    double I2b = (Qb > eps) ? std::max(0.0, (Qb - (k - 1.0)) / Qb) : 0.0;
-
     double zb = (se_re > 0.0) ? (mu_re / se_re) : NA_REAL;
     double pb = NA_REAL;
     if (finite_(zb)) {
-      if (tail == 0)      pb = 2.0 * R::pnorm(-std::fabs(zb), 0.0, 1.0, 1, 0);
-      else if (tail == 1) pb = R::pnorm(zb, 0.0, 1.0, 1, 0);
-      else                pb = R::pnorm(zb, 0.0, 1.0, 0, 0);
+      if (tail == 0)      pb = std::erfc(std::fabs(zb) / std::sqrt(2.0));
+      else if (tail == 1) pb = 0.5 * std::erfc(-zb / std::sqrt(2.0));
+      else                pb = 0.5 * std::erfc(zb / std::sqrt(2.0));
     }
 
     mu[b]     = mu_re;
@@ -213,52 +351,102 @@ Rcpp::List meta_fe_reg_cpp(const arma::mat& beta, const arma::mat& var,
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
   const uword p = X.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (X.n_rows != S || p == 0) {
+    stop("X must have one row per subject and at least one column.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
 
   arma::mat coef(p, B, arma::fill::value(NA_REAL));
   arma::mat se  (p, B, arma::fill::value(NA_REAL));
-  NumericVector Q(B), df_res(B);
+  NumericVector Q(B, NA_REAL), df_res(B, NA_REAL);
+  const arma::mat Xt = X.t();
+  std::vector<char> x_ok(S, 1);
+  for (uword i = 0; i < S; ++i) {
+    const double* xi = Xt.colptr(i);
+    for (uword j = 0; j < p; ++j) {
+      if (!finite_(xi[j])) { x_ok[i] = 0; break; }
+    }
+  }
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
+  bool omp_error = false;
+  std::string omp_error_msg;
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    arma::mat G(p, p, arma::fill::zeros);
-    arma::vec g(p, arma::fill::zeros);
-    int k = 0;
+    try {
+      arma::mat G(p, p, arma::fill::zeros);
+      arma::vec g(p, arma::fill::zeros);
+      const double* bcol = beta.colptr(b);
+      const double* vcol = var.colptr(b);
+      int k = 0;
 
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        G  += w * (xi.t() * xi);
-        g  += w * (xi.t() * y);
-        ++k;
+      for (uword i = 0; i < S; ++i) {
+        if (!x_ok[i]) continue;
+        const double y = bcol[i];
+        const double v = vcol[i];
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          const double w = 1.0 / std::max(v, eps);
+          const double* xi = Xt.colptr(i);
+          for (uword r = 0; r < p; ++r) {
+            const double w_xr = w * xi[r];
+            g(r) += w_xr * y;
+            for (uword c = r; c < p; ++c) {
+              G(r, c) += w_xr * xi[c];
+            }
+          }
+          ++k;
+        }
+      }
+      if (k < std::max<int>(min_subj, static_cast<int>(p) + 1)) { Q[b] = df_res[b] = NA_REAL; continue; }
+      for (uword r = 0; r < p; ++r) {
+        for (uword c = r + 1; c < p; ++c) G(c, r) = G(r, c);
+      }
+      arma::mat A;
+      if (!inv_spd_pivoted(G, A)) { Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh = A * g;
+      double Qb = 0.0;
+      for (uword i = 0; i < S; ++i) {
+        if (!x_ok[i]) continue;
+        const double y = bcol[i];
+        const double v = vcol[i];
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          const double w = 1.0 / std::max(v, eps);
+          const double* xi = Xt.colptr(i);
+          double pred = 0.0;
+          for (uword r = 0; r < p; ++r) pred += xi[r] * bh(r);
+          const double r_val = y - pred;
+          Qb += w * r_val * r_val;
+        }
+      }
+      coef.col(b) = bh;
+      for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(A(j, j), 0.0));
+      Q[b] = Qb; df_res[b] = static_cast<double>(k - static_cast<int>(p));
+    } catch (const std::exception& e) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = e.what(); }
+      }
+    } catch (...) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = "Unknown C++ exception in meta_fe_reg_cpp."; }
       }
     }
-    if (k < std::max<int>(min_subj, p + 1)) { Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::mat A;
-    bool ok = arma::inv_sympd(A, G);
-    if (!ok) { Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh = A * g;
-    double Qb = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        double r = y - arma::dot(xi, bh);
-        Qb += w * r * r;
-      }
-    }
-    coef.col(b) = bh;
-    for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(A(j, j), 0.0));
-    Q[b] = Qb; df_res[b] = static_cast<double>(k - static_cast<int>(p));
   }
+  if (omp_error) stop(omp_error_msg);
 
   return Rcpp::List::create(
     _["coef"]   = coef,
@@ -278,83 +466,141 @@ Rcpp::List meta_re_reg_dl_cpp(const arma::mat& beta, const arma::mat& var,
   const uword S = beta.n_rows;
   const uword B = beta.n_cols;
   const uword p = X.n_cols;
+  if (var.n_rows != S || var.n_cols != B) {
+    stop("beta and var must have identical dimensions.");
+  }
+  if (X.n_rows != S || p == 0) {
+    stop("X must have one row per subject and at least one column.");
+  }
+  if (!finite_(eps) || !(eps > 0.0)) {
+    stop("eps must be positive and finite.");
+  }
 
   arma::mat coef(p, B, arma::fill::value(NA_REAL));
   arma::mat se  (p, B, arma::fill::value(NA_REAL));
   NumericVector tau2(B, NA_REAL), Q(B, NA_REAL), df_res(B, NA_REAL);
+  const arma::mat Xt = X.t();
+  std::vector<char> x_ok(S, 1);
+  for (uword i = 0; i < S; ++i) {
+    const double* xi = Xt.colptr(i);
+    for (uword j = 0; j < p; ++j) {
+      if (!finite_(xi[j])) { x_ok[i] = 0; break; }
+    }
+  }
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
+  bool omp_error = false;
+  std::string omp_error_msg;
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    arma::mat G(p, p, arma::fill::zeros);
-    arma::vec g(p, arma::fill::zeros);
-    std::vector<double> w_save; w_save.resize(S, 0.0);
-    int k = 0;
+    try {
+      arma::mat G(p, p, arma::fill::zeros);
+      arma::vec g(p, arma::fill::zeros);
+      std::vector<double> w_save(S, 0.0);
+      const double* bcol = beta.colptr(b);
+      const double* vcol = var.colptr(b);
+      int k = 0;
 
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / std::max(v, eps);
-        w_save[i] = w;
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) { w_save[i] = 0.0; continue; }
-        G += w * (xi.t() * xi);
-        g += w * (xi.t() * y);
-        ++k;
-      } else {
-        w_save[i] = 0.0;
+      for (uword i = 0; i < S; ++i) {
+        if (!x_ok[i]) continue;
+        const double y = bcol[i];
+        const double v = vcol[i];
+        if (finite_(y) && finite_(v) && v > 0.0) {
+          const double w = 1.0 / std::max(v, eps);
+          w_save[i] = w;
+          const double* xi = Xt.colptr(i);
+          for (uword r = 0; r < p; ++r) {
+            const double w_xr = w * xi[r];
+            g(r) += w_xr * y;
+            for (uword c = r; c < p; ++c) {
+              G(r, c) += w_xr * xi[c];
+            }
+          }
+          ++k;
+        }
+      }
+      if (k < std::max<int>(min_subj, static_cast<int>(p) + 1)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      for (uword r = 0; r < p; ++r) {
+        for (uword c = r + 1; c < p; ++c) G(c, r) = G(r, c);
+      }
+      arma::mat A;
+      if (!inv_spd_pivoted(G, A)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh_fe = A * g;
+
+      double Qb = 0.0, sw = 0.0, trace_correction = 0.0;
+      for (uword i = 0; i < S; ++i) {
+        const double w = w_save[i];
+        if (w <= 0.0) continue;
+        sw += w;
+        const double* xi = Xt.colptr(i);
+        double pred = 0.0;
+        double xAx = 0.0;
+        for (uword r = 0; r < p; ++r) {
+          pred += xi[r] * bh_fe(r);
+          double ax_r = 0.0;
+          for (uword c = 0; c < p; ++c) ax_r += A(r, c) * xi[c];
+          xAx += xi[r] * ax_r;
+        }
+        const double r_val = bcol[i] - pred;
+        Qb += w * r_val * r_val;
+        trace_correction += w * w * xAx;
+      }
+      // P = W - W X (X' W X)^-1 X' W, hence
+      // tr(P) = sum(w_i) - sum(w_i^2 x_i' A x_i).
+      double C = sw - trace_correction;
+      double dfb = static_cast<double>(k - static_cast<int>(p));
+      if (!finite_(C) || C <= 0.0) {
+        tau2[b] = Q[b] = df_res[b] = NA_REAL;
+        continue;
+      }
+      double t2 = std::max(0.0, (Qb - dfb) / C);
+
+      arma::mat Gs(p, p, arma::fill::zeros);
+      arma::vec gs(p, arma::fill::zeros);
+      for (uword i = 0; i < S; ++i) {
+        if (w_save[i] <= 0.0) continue;
+        const double y = bcol[i];
+        const double v = vcol[i];
+        const double w = 1.0 / (std::max(v, eps) + t2);
+        const double* xi = Xt.colptr(i);
+        for (uword r = 0; r < p; ++r) {
+          const double w_xr = w * xi[r];
+          gs(r) += w_xr * y;
+          for (uword c = r; c < p; ++c) {
+            Gs(r, c) += w_xr * xi[c];
+          }
+        }
+      }
+      for (uword r = 0; r < p; ++r) {
+        for (uword c = r + 1; c < p; ++c) Gs(c, r) = Gs(r, c);
+      }
+      arma::mat As;
+      if (!inv_spd_pivoted(Gs, As)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
+      arma::vec bh = As * gs;
+      coef.col(b) = bh;
+      for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(As(j, j), 0.0));
+      tau2[b] = t2; Q[b] = Qb; df_res[b] = dfb;
+    } catch (const std::exception& e) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = e.what(); }
+      }
+    } catch (...) {
+      #ifdef _OPENMP
+      #pragma omp critical
+      #endif
+      {
+        if (!omp_error) { omp_error = true; omp_error_msg = "Unknown C++ exception in meta_re_reg_dl_cpp."; }
       }
     }
-    if (k < std::max<int>(min_subj, p + 1)) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    if (arma::rank(G) < p) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::mat A;
-    bool ok = arma::inv_sympd(A, G);
-    if (!ok) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh_fe = A * g;
-
-    double Qb = 0.0, sw = 0.0, trace_correction = 0.0;
-    for (uword i = 0; i < S; ++i) {
-      double w = w_save[i];
-      if (w <= 0.0) continue;
-      sw += w;
-      double r = beta(i, b) - arma::dot(X.row(i), bh_fe);
-      Qb += w * r * r;
-      double xAx = arma::as_scalar(X.row(i) * A * X.row(i).t());
-      trace_correction += w * w * xAx;
-    }
-    // P = W - W X (X' W X)^-1 X' W, hence
-    // tr(P) = sum(w_i) - sum(w_i^2 x_i' A x_i).
-    double C = sw - trace_correction;
-    double dfb = static_cast<double>(k - static_cast<int>(p));
-    if (!finite_(C) || C <= 0.0) {
-      tau2[b] = Q[b] = df_res[b] = NA_REAL;
-      continue;
-    }
-    double t2 = std::max(0.0, (Qb - dfb) / C);
-
-    arma::mat Gs(p, p, arma::fill::zeros);
-    arma::vec gs(p, arma::fill::zeros);
-    for (uword i = 0; i < S; ++i) {
-      double y = beta(i, b);
-      double v = var(i, b);
-      if (finite_(y) && finite_(v) && v > 0.0) {
-        double w = 1.0 / (std::max(v, eps) + t2);
-        arma::rowvec xi = X.row(i);
-        if (!xi.is_finite()) continue;
-        Gs += w * (xi.t() * xi);
-        gs += w * (xi.t() * y);
-      }
-    }
-    arma::mat As;
-    ok = arma::inv_sympd(As, Gs);
-    if (!ok) { tau2[b] = Q[b] = df_res[b] = NA_REAL; continue; }
-    arma::vec bh = As * gs;
-    coef.col(b) = bh;
-    for (uword j = 0; j < p; ++j) se(j, b) = std::sqrt(std::max(As(j, j), 0.0));
-    tau2[b] = t2; Q[b] = Qb; df_res[b] = dfb;
   }
+  if (omp_error) stop(omp_error_msg);
 
   return Rcpp::List::create(
     _["coef"]    = coef,
@@ -377,56 +623,72 @@ Rcpp::List stouffer_combine_cpp(const arma::mat& z,
   std::vector<double> w(S, 1.0);
   if (weights.isNotNull()) {
     NumericVector ww(weights);
-    if (ww.size() == S) {
-      for (uword i = 0; i < S; ++i) w[i] = ww[i];
+    if (static_cast<uword>(ww.size()) != S) {
+      stop("weights length must equal number of subjects (rows of z).");
     }
+    for (uword i = 0; i < S; ++i) w[i] = ww[i];
   }
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double num = 0.0, den2 = 0.0; int k = 0;
     for (uword i = 0; i < S; ++i) {
       double zi = z(i, b);
-      if (finite_(zi)) { num += w[i] * zi; den2 += w[i] * w[i]; ++k; }
+      double wi = w[i];
+      if (finite_(zi) && finite_(wi) && wi != 0.0) {
+        num += wi * zi;
+        den2 += wi * wi;
+        ++k;
+      }
     }
-    if (k < min_subj || den2 <= 0.0) { Z[b] = p[b] = NA_REAL; continue; }
+    if (k < min_subj || k == 0 || den2 <= 0.0) { Z[b] = p[b] = NA_REAL; continue; }
     double Zb = num / std::sqrt(den2);
     Z[b] = Zb;
-    p[b] = 2.0 * R::pnorm(-std::fabs(Zb), 0.0, 1.0, 1, 0);
+    p[b] = std::erfc(std::fabs(Zb) / std::sqrt(2.0));
   }
   return Rcpp::List::create(_["z_g"] = Z, _["p_g"] = p);
 }
 
 // ----- Fisher (p-combiner) -----
 
-inline double clamp_p(double x) {
-  if (!finite_(x)) return NA_REAL;
-  if (x <= 0.0)    return 1e-300;
-  if (x >= 1.0)    return 1.0 - 1e-16;
-  return x;
+// Validate outside parallel regions. Missing entries contribute no evidence.
+// Keep exact endpoints: p = 0 gives an infinite statistic and p = 1 adds zero.
+inline void validate_probabilities(const arma::mat& pmat) {
+  for (double p : pmat) {
+    if (p < 0.0 || p > 1.0) stop("Combiner p-values must be in [0, 1] or missing.");
+  }
 }
 
 // [[Rcpp::export]]
 Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
+  validate_probabilities(pmat);
   const uword S = pmat.n_rows, B = pmat.n_cols;
   NumericVector stat(B), df(B), p(B);
+  #ifdef _OPENMP
+  const int n_threads = fmrigds_omp_threads();
+  #endif
 
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel for schedule(static) num_threads(n_threads)
   #endif
   for (long b = 0; b < static_cast<long>(B); ++b) {
     double X2 = 0.0; int k = 0;
     for (uword i = 0; i < S; ++i) {
-      double pi = clamp_p(pmat(i, b));
+      const double pi = pmat(i, b);
       if (finite_(pi)) { X2 += -2.0 * std::log(pi); ++k; }
     }
-    if (k < min_subj) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
-    double dfb = 2.0 * k;
-    double pb  = R::pchisq(X2, dfb, /*lower_tail*/0, /*log_p*/0);
-    stat[b] = X2; df[b] = dfb; p[b] = pb;
+    if (k == 0 || k < min_subj) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
+    stat[b] = X2;
+    df[b] = 2.0 * k;
   }
+  // Distribution calls may signal R warnings. Keep them on the main thread.
+  for (uword b = 0; b < B; ++b)
+    if (finite_(df[b])) p[b] = R::pchisq(stat[b], df[b], 0, 0);
   return Rcpp::List::create(_["chi2"] = stat, _["df"] = df, _["p_g"] = p);
 }
 
@@ -436,27 +698,31 @@ Rcpp::List fisher_combine_cpp(const arma::mat& pmat, const int min_subj = 1) {
 Rcpp::List lancaster_combine_cpp(const arma::mat& pmat,
                                  const Rcpp::IntegerVector dfw,
                                  const int min_subj = 1) {
+  validate_probabilities(pmat);
   const uword S = pmat.n_rows, B = pmat.n_cols;
   NumericVector stat(B), df(B), p(B);
 
   if (static_cast<uword>(dfw.size()) != S)
     stop("dfw length must equal number of subjects (rows of p).");
+  for (uword i = 0; i < S; ++i) {
+    if (dfw[i] == NA_INTEGER || dfw[i] < 1) {
+      stop("dfw entries must be positive integers.");
+    }
+  }
 
-  #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
-  #endif
+  // qchisq and pchisq must run on the main thread.
   for (long b = 0; b < static_cast<long>(B); ++b) {
-    double X2 = 0.0; int df_sum = 0; int k = 0;
+    double X2 = 0.0; double df_sum = 0; int k = 0;
     for (uword i = 0; i < S; ++i) {
-      double pi = clamp_p(pmat(i, b));
+      const double pi = pmat(i, b);
       if (finite_(pi)) {
-        int wi = std::max(dfw[i], 1);
+        int wi = dfw[i];
         // Upper-tail quantile: qchisq(1 - p) overflows to Inf once 1 - p rounds to 1.
         double chi_i = R::qchisq(pi, 2.0 * wi, /*lower_tail*/0, /*log_p*/0);
-        X2 += chi_i; df_sum += 2 * wi; ++k;
+        X2 += chi_i; df_sum += 2.0 * wi; ++k;
       }
     }
-    if (k < min_subj || df_sum <= 0) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
+    if (k == 0 || k < min_subj || df_sum <= 0) { stat[b]=df[b]=p[b]=NA_REAL; continue; }
     double pb = R::pchisq(X2, (double)df_sum, /*lower_tail*/0, /*log_p*/0);
     stat[b] = X2; df[b] = (double)df_sum; p[b] = pb;
   }
@@ -467,9 +733,10 @@ Rcpp::List lancaster_combine_cpp(const arma::mat& pmat,
 
 inline double perm_tail_p(const double obs, const double null_stat, const int tail) {
   if (!finite_(obs) || !finite_(null_stat)) return 0.0;
-  if (tail == 1) return null_stat <= obs ? 1.0 : 0.0;       // less
-  if (tail == 2) return null_stat >= obs ? 1.0 : 0.0;       // greater
-  return std::fabs(null_stat) >= std::fabs(obs) ? 1.0 : 0.0; // two.sided
+  const double tol = 1e-12 * std::max(1.0, std::fabs(obs));
+  if (tail == 1) return null_stat <= obs + tol ? 1.0 : 0.0;       // less
+  if (tail == 2) return null_stat >= obs - tol ? 1.0 : 0.0;       // greater
+  return std::fabs(null_stat) >= std::fabs(obs) - tol ? 1.0 : 0.0; // two.sided
 }
 
 // Tail-specific "extremeness" of a statistic: larger is more extreme in the
@@ -480,39 +747,104 @@ inline double perm_tail_extreme(const double t, const int tail) {
   return std::fabs(t);               // two.sided
 }
 
-inline double mean_from_sums(const double sum, const int n) {
-  return n > 0 ? sum / static_cast<double>(n) : NA_REAL;
-}
-
-inline double t_onesample_from_sums(const double sum, const double sumsq, const int n) {
-  if (n < 2) return NA_REAL;
-  const double mean = sum / static_cast<double>(n);
-  double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-  if (var < 0.0 && var > -1e-10) var = 0.0;
-  if (var <= 0.0 || !finite_(var)) return NA_REAL;
-  return mean / std::sqrt(var / static_cast<double>(n));
-}
-
-inline double t_twosample_from_sums(const double sum0, const double sumsq0, const int n0,
-                                    const double sum1, const double sumsq1, const int n1,
-                                    const bool welch) {
-  if (n0 < 2 || n1 < 2) return NA_REAL;
-  const double m0 = sum0 / static_cast<double>(n0);
-  const double m1 = sum1 / static_cast<double>(n1);
-  double v0 = (sumsq0 - static_cast<double>(n0) * m0 * m0) / static_cast<double>(n0 - 1);
-  double v1 = (sumsq1 - static_cast<double>(n1) * m1 * m1) / static_cast<double>(n1 - 1);
-  if (v0 < 0.0 && v0 > -1e-10) v0 = 0.0;
-  if (v1 < 0.0 && v1 > -1e-10) v1 = 0.0;
-  if (!finite_(v0) || !finite_(v1)) return NA_REAL;
-  double se2;
-  if (welch) {
-    se2 = v0 / static_cast<double>(n0) + v1 / static_cast<double>(n1);
-  } else {
-    const double sp2 = ((n0 - 1.0) * v0 + (n1 - 1.0) * v1) / static_cast<double>(n0 + n1 - 2);
-    se2 = sp2 * (1.0 / static_cast<double>(n0) + 1.0 / static_cast<double>(n1));
+// Two-pass centered two-sample t statistic from a column pointer and 0/1 group
+// vector. Order-independent (matching stats::t.test) and immune to catastrophic
+// cancellation even when the two groups have widely separated means.
+template <typename GroupFn>
+inline double t_twosample_twopass(const double* col,
+                                  const uword S,
+                                  GroupFn group_of,
+                                  const int min_group,
+                                  const bool welch,
+                                  double* out_est = nullptr,
+                                  double* out_se2 = nullptr,
+                                  double* out_df = nullptr) {
+  double s0 = 0.0, s1 = 0.0;
+  int n0 = 0, n1 = 0;
+  for (uword i = 0; i < S; ++i) {
+    const double y = col[i];
+    if (!finite_(y)) continue;
+    if (group_of(i) == 1) { s1 += y; ++n1; } else { s0 += y; ++n0; }
   }
-  if (se2 <= 0.0 || !finite_(se2)) return NA_REAL;
+  if (n0 < min_group || n1 < min_group || n0 < 2 || n1 < 2) {
+    if (out_est) *out_est = NA_REAL;
+    if (out_se2) *out_se2 = NA_REAL;
+    if (out_df) *out_df = NA_REAL;
+    return NA_REAL;
+  }
+  const double m0 = s0 / static_cast<double>(n0);
+  const double m1 = s1 / static_cast<double>(n1);
+  double ss0 = 0.0, ss1 = 0.0;
+  for (uword i = 0; i < S; ++i) {
+    const double y = col[i];
+    if (!finite_(y)) continue;
+    if (group_of(i) == 1) {
+      const double d = y - m1;
+      ss1 += d * d;
+    } else {
+      const double d = y - m0;
+      ss0 += d * d;
+    }
+  }
+  const double v0 = ss0 / static_cast<double>(n0 - 1);
+  const double v1 = ss1 / static_cast<double>(n1 - 1);
+  if (!finite_(v0) || !finite_(v1)) {
+    if (out_est) *out_est = m1 - m0;
+    if (out_se2) *out_se2 = NA_REAL;
+    if (out_df) *out_df = NA_REAL;
+    return NA_REAL;
+  }
+  double se2 = NA_REAL;
+  double dfb = NA_REAL;
+  if (welch) {
+    const double a = v0 / static_cast<double>(n0);
+    const double c = v1 / static_cast<double>(n1);
+    se2 = a + c;
+    const double den = (a * a) / static_cast<double>(n0 - 1) +
+                       (c * c) / static_cast<double>(n1 - 1);
+    dfb = (den > 0.0 && finite_(den)) ? (se2 * se2) / den : NA_REAL;
+  } else {
+    const double sp2 = ((n0 - 1.0) * v0 + (n1 - 1.0) * v1) /
+                       static_cast<double>(n0 + n1 - 2);
+    se2 = sp2 * (1.0 / static_cast<double>(n0) + 1.0 / static_cast<double>(n1));
+    dfb = static_cast<double>(n0 + n1 - 2);
+  }
+  if (out_est) *out_est = m1 - m0;
+  if (out_se2) *out_se2 = se2;
+  if (out_df) *out_df = dfb;
+  if (!(se2 > 0.0) || !finite_(se2)) return NA_REAL;
   return (m1 - m0) / std::sqrt(se2);
+}
+
+inline void validate_permutation_beta(const arma::mat& beta, const char* context) {
+  for (uword b = 0; b < beta.n_cols; ++b) for (uword i = 0; i < beta.n_rows; ++i) {
+    const double y = beta(i, b);
+    if (std::isinf(y)) stop("%s outcomes must be finite, NA or NaN.", context);
+  }
+}
+
+inline void validate_sign_matrix(const arma::imat& sign_mat, const uword subjects) {
+  if (sign_mat.n_rows == 0 || sign_mat.n_cols != subjects)
+    stop("sign_mat must be a nonempty matrix with one column per subject.");
+  for (uword p = 0; p < sign_mat.n_rows; ++p) for (uword i = 0; i < subjects; ++i)
+    if (sign_mat(p, i) != -1 && sign_mat(p, i) != 1)
+      stop("sign_mat entries must be -1 or 1.");
+}
+
+inline void validate_group_matrix(const arma::imat& group_mat, const uword subjects,
+                                  const int min_group) {
+  if (group_mat.n_rows == 0 || group_mat.n_cols != subjects)
+    stop("group_mat must be a nonempty matrix with one column per subject.");
+  for (uword p = 0; p < group_mat.n_rows; ++p) {
+    int n0 = 0, n1 = 0;
+    for (uword i = 0; i < subjects; ++i) {
+      const int g = group_mat(p, i);
+      if (g != 0 && g != 1) stop("group_mat entries must be 0 or 1.");
+      if (g == 0) ++n0; else ++n1;
+    }
+    if (n0 < min_group || n1 < min_group)
+      stop("each group_mat row must retain at least min_group subjects in each group.");
+  }
 }
 
 // sign_mat is n_perm x subjects with entries -1/+1. The observed statistic is
@@ -529,85 +861,98 @@ Rcpp::List perm_onesample_t_cpp(const arma::mat& beta,
                                 const bool skip_first = false) {
   const uword S = beta.n_rows, B = beta.n_cols;
   const uword P = sign_mat.n_rows;
-  if (sign_mat.n_cols != S) stop("sign_mat column count must equal number of subjects.");
+  if (min_subj < 1 || min_subj > static_cast<int>(S)) stop("min_subj must be between 1 and the number of subjects.");
+  validate_permutation_beta(beta, "perm:onesample");
+  validate_sign_matrix(sign_mat, S);
   const uword first = (skip_first && P > 0) ? 1 : 0;
+  if (P <= first) stop("perm:onesample needs at least one null sign flip.");
   const double n_null = static_cast<double>(P - first);
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
+  const int n_threads = fmrigds_omp_threads();
 
-  #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
-  #endif
-  for (long pp = 0; pp < static_cast<long>(P); ++pp) {
-    double max_ext = R_NegInf;
-    for (uword b = 0; b < B; ++b) {
-      double sum = 0.0, sumsq = 0.0;
-      int n = 0;
-      for (uword i = 0; i < S; ++i) {
-        const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        const double yp = static_cast<double>(sign_mat(pp, i)) * y;
-        sum += yp;
-        sumsq += yp * yp;
-        ++n;
-      }
-      if (n < min_subj) continue;
-      const double tp = t_onesample_from_sums(sum, sumsq, n);
-      if (finite_(tp)) max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
+  // Pass 0: observed voxelwise statistics (O(B * S))
+  for (uword b = 0; b < B; ++b) {
+    const double* col = beta.colptr(b);
+    PermMoments m;
+    for (uword i = 0; i < S; ++i) {
+      if (finite_(col[i])) m.add(col[i]);
     }
-    max_null[pp] = max_ext;
+    const double tobs = m.statistic(min_subj);
+    estimate[b] = m.n >= min_subj ? m.mean() : NA_REAL;
+    se[b] = m.n >= min_subj ? m.se() : NA_REAL;
+    stat[b] = tobs;
+    df[b] = m.n >= min_subj ? m.n - 1.0 : NA_REAL;
   }
 
+  // Transpose sign_mat to [S x P] so each permutation column is contiguous.
+  // Single fused O(P * B * S) pass updates both max_null[pp] and per-voxel
+  // marginal counts without recomputing t_{pp, b} a second time.
+  const arma::imat sign_t = sign_mat.t();
+  const int n_workers = std::max(1, std::min(n_threads, static_cast<int>(P)));
+  std::vector<std::vector<double>> count_tls(n_workers, std::vector<double>(B, 0.0));
+  std::vector<std::vector<double>> valid_tls(n_workers, std::vector<double>(B, 0.0));
+
   #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
+  #pragma omp parallel num_threads(n_workers)
   #endif
-  for (long b = 0; b < static_cast<long>(B); ++b) {
-    double sum = 0.0, sumsq = 0.0;
-    int n = 0;
-    for (uword i = 0; i < S; ++i) {
-      const double y = beta(i, b);
-      if (!finite_(y)) continue;
-      sum += y;
-      sumsq += y * y;
-      ++n;
+  {
+    int tid = 0;
+    #ifdef _OPENMP
+    tid = omp_get_thread_num();
+    #endif
+    double* c_loc = count_tls[tid].data();
+    double* v_loc = valid_tls[tid].data();
+
+    #ifdef _OPENMP
+    #pragma omp for schedule(static)
+    #endif
+    for (long pp = 0; pp < static_cast<long>(P); ++pp) {
+      const int* s_pp = sign_t.colptr(static_cast<uword>(pp));
+      const bool in_null = (static_cast<uword>(pp) >= first);
+      double max_ext = R_NegInf;
+      for (uword b = 0; b < B; ++b) {
+        const double* col = beta.colptr(b);
+        PermMoments m;
+        for (uword i = 0; i < S; ++i) {
+          const double y = col[i];
+          if (finite_(y)) m.add(s_pp[i] * y);
+        }
+        const double tp = m.statistic(min_subj);
+        if (!finite_(tp)) continue;
+        max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
+        if (in_null && finite_(stat[b])) {
+          v_loc[b] += 1.0;
+          c_loc[b] += perm_tail_p(stat[b], tp, tail);
+        }
+      }
+      max_null[pp] = max_ext;
     }
-    if (n < min_subj) {
-      estimate[b] = se[b] = stat[b] = df[b] = p_perm[b] = p_fwer[b] = NA_REAL;
-      continue;
-    }
-    const double mean = mean_from_sums(sum, n);
-    double var = (sumsq - static_cast<double>(n) * mean * mean) / static_cast<double>(n - 1);
-    if (var < 0.0 && var > -1e-10) var = 0.0;
-    const double seb = (var > 0.0 && finite_(var)) ? std::sqrt(var / static_cast<double>(n)) : NA_REAL;
-    const double tobs = t_onesample_from_sums(sum, sumsq, n);
-    estimate[b] = mean;
-    se[b] = seb;
-    stat[b] = tobs;
-    df[b] = static_cast<double>(n - 1);
+  }
+
+  std::vector<double> null_sorted;
+  null_sorted.reserve(P - first);
+  for (uword pp = first; pp < P; ++pp) null_sorted.push_back(max_null[pp]);
+  std::sort(null_sorted.begin(), null_sorted.end());
+
+  for (uword b = 0; b < B; ++b) {
+    const double tobs = stat[b];
     if (!finite_(tobs)) {
       p_perm[b] = p_fwer[b] = NA_REAL;
       continue;
     }
-    const double obs_ext = perm_tail_extreme(tobs, tail);
-    double count = 0.0, count_fwer = 0.0;
-    for (uword pp = first; pp < P; ++pp) {
-      double psum = 0.0, psumsq = 0.0;
-      int pn = 0;
-      for (uword i = 0; i < S; ++i) {
-        const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        const double yp = static_cast<double>(sign_mat(pp, i)) * y;
-        psum += yp;
-        psumsq += yp * yp;
-        ++pn;
-      }
-      const double tnull = t_onesample_from_sums(psum, psumsq, pn);
-      count += perm_tail_p(tobs, tnull, tail);
-      if (max_null[pp] >= obs_ext) count_fwer += 1.0;
+    double count = 0.0, valid = 0.0;
+    for (int t = 0; t < n_workers; ++t) {
+      count += count_tls[t][b];
+      valid += valid_tls[t][b];
     }
-    p_perm[b] = (count + 1.0) / (n_null + 1.0);
-    p_fwer[b] = (count_fwer + 1.0) / (n_null + 1.0);
+    const double obs_ext = perm_tail_extreme(tobs, tail);
+    const double cut = obs_ext - 1e-12 * std::max(1.0, std::fabs(obs_ext));
+    const auto it = std::lower_bound(null_sorted.begin(), null_sorted.end(), cut);
+    const double count_fwer = static_cast<double>(null_sorted.end() - it);
+    p_perm[b] = (count + 1.0) / (valid + 1.0);
+    p_fwer[b] = std::max(p_perm[b], (count_fwer + 1.0) / (n_null + 1.0));
   }
 
   return Rcpp::List::create(
@@ -637,107 +982,106 @@ Rcpp::List perm_twosample_t_cpp(const arma::mat& beta,
                                 const bool skip_first = false) {
   const uword S = beta.n_rows, B = beta.n_cols;
   const uword P = group_mat.n_rows;
-  if (group_mat.n_cols != S) stop("group_mat column count must equal number of subjects.");
+  if (min_group < 2 || min_group > static_cast<int>(S)) stop("min_group must be between 2 and the number of subjects.");
+  validate_permutation_beta(beta, "perm:twosample");
+  validate_group_matrix(group_mat, S, min_group);
   if (static_cast<uword>(group.size()) != S) stop("group length must equal number of subjects.");
   const uword first = (skip_first && P > 0) ? 1 : 0;
+  if (P <= first) stop("perm:twosample needs at least one null relabelling.");
   const double n_null = static_cast<double>(P - first);
   std::vector<int> g(S);
-  for (uword i = 0; i < S; ++i) g[i] = group[i];
+  int observed_n0 = 0, observed_n1 = 0;
+  for (uword i = 0; i < S; ++i) {
+    g[i] = group[i];
+    if (g[i] != 0 && g[i] != 1) stop("group entries must be 0 or 1.");
+    if (g[i] == 0) ++observed_n0; else ++observed_n1;
+  }
+  if (observed_n0 < min_group || observed_n1 < min_group)
+    stop("group must retain at least min_group subjects in each group.");
 
   NumericVector estimate(B), se(B), stat(B), df(B), p_perm(B), p_fwer(B);
   NumericVector max_null(P);
+  const int n_threads = fmrigds_omp_threads();
 
-  #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
-  #endif
-  for (long pp = 0; pp < static_cast<long>(P); ++pp) {
-    double max_ext = R_NegInf;
-    for (uword b = 0; b < B; ++b) {
-      double sum0 = 0.0, sum1 = 0.0, sumsq0 = 0.0, sumsq1 = 0.0;
-      int n0 = 0, n1 = 0;
-      for (uword i = 0; i < S; ++i) {
-        const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        if (group_mat(pp, i) == 1) {
-          sum1 += y; sumsq1 += y * y; ++n1;
-        } else {
-          sum0 += y; sumsq0 += y * y; ++n0;
-        }
-      }
-      if (n0 < min_group || n1 < min_group) continue;
-      const double tp = t_twosample_from_sums(sum0, sumsq0, n0, sum1, sumsq1, n1, welch);
-      if (finite_(tp)) max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
-    }
-    max_null[pp] = max_ext;
-  }
-
-  #ifdef _OPENMP
-  #pragma omp parallel for schedule(static)
-  #endif
-  for (long b = 0; b < static_cast<long>(B); ++b) {
-    double sum0 = 0.0, sum1 = 0.0, sumsq0 = 0.0, sumsq1 = 0.0;
-    int n0 = 0, n1 = 0;
-    for (uword i = 0; i < S; ++i) {
-      const double y = beta(i, b);
-      if (!finite_(y)) continue;
-      if (g[i] == 1) {
-        sum1 += y; sumsq1 += y * y; ++n1;
-      } else {
-        sum0 += y; sumsq0 += y * y; ++n0;
-      }
-    }
-    if (n0 < min_group || n1 < min_group) {
-      estimate[b] = se[b] = stat[b] = df[b] = p_perm[b] = p_fwer[b] = NA_REAL;
-      continue;
-    }
-    const double m0 = sum0 / static_cast<double>(n0);
-    const double m1 = sum1 / static_cast<double>(n1);
-    double v0 = (sumsq0 - static_cast<double>(n0) * m0 * m0) / static_cast<double>(n0 - 1);
-    double v1 = (sumsq1 - static_cast<double>(n1) * m1 * m1) / static_cast<double>(n1 - 1);
-    if (v0 < 0.0 && v0 > -1e-10) v0 = 0.0;
-    if (v1 < 0.0 && v1 > -1e-10) v1 = 0.0;
-    double se2;
-    double dfb;
-    if (welch) {
-      const double a = v0 / static_cast<double>(n0);
-      const double c = v1 / static_cast<double>(n1);
-      se2 = a + c;
-      const double den = (a * a) / static_cast<double>(n0 - 1) + (c * c) / static_cast<double>(n1 - 1);
-      dfb = den > 0.0 ? (se2 * se2) / den : NA_REAL;
-    } else {
-      const double sp2 = ((n0 - 1.0) * v0 + (n1 - 1.0) * v1) / static_cast<double>(n0 + n1 - 2);
-      se2 = sp2 * (1.0 / static_cast<double>(n0) + 1.0 / static_cast<double>(n1));
-      dfb = static_cast<double>(n0 + n1 - 2);
-    }
-    const double tobs = t_twosample_from_sums(sum0, sumsq0, n0, sum1, sumsq1, n1, welch);
-    estimate[b] = m1 - m0;
-    se[b] = se2 > 0.0 ? std::sqrt(se2) : NA_REAL;
+  // Pass 0: observed voxelwise statistics (O(B * S))
+  for (uword b = 0; b < B; ++b) {
+    const double* col = beta.colptr(b);
+    double est_b = NA_REAL, se2 = NA_REAL, dfb = NA_REAL;
+    const double tobs = t_twosample_twopass(
+      col, S,
+      [&](uword i) { return g[i]; },
+      min_group, welch, &est_b, &se2, &dfb
+    );
+    estimate[b] = est_b;
+    se[b] = (se2 > 0.0 && finite_(se2)) ? std::sqrt(se2) : NA_REAL;
     stat[b] = tobs;
     df[b] = dfb;
+  }
+
+  // Transpose group_mat to [S x P] for contiguous column access and fuse into
+  // a single O(P * B * S) pass.
+  const arma::imat group_t = group_mat.t();
+  const int n_workers = std::max(1, std::min(n_threads, static_cast<int>(P)));
+  std::vector<std::vector<double>> count_tls(n_workers, std::vector<double>(B, 0.0));
+  std::vector<std::vector<double>> valid_tls(n_workers, std::vector<double>(B, 0.0));
+
+  #ifdef _OPENMP
+  #pragma omp parallel num_threads(n_workers)
+  #endif
+  {
+    int tid = 0;
+    #ifdef _OPENMP
+    tid = omp_get_thread_num();
+    #endif
+    double* c_loc = count_tls[tid].data();
+    double* v_loc = valid_tls[tid].data();
+
+    #ifdef _OPENMP
+    #pragma omp for schedule(static)
+    #endif
+    for (long pp = 0; pp < static_cast<long>(P); ++pp) {
+      const int* g_pp = group_t.colptr(static_cast<uword>(pp));
+      const bool in_null = (static_cast<uword>(pp) >= first);
+      double max_ext = R_NegInf;
+      for (uword b = 0; b < B; ++b) {
+        const double tp = t_twosample_twopass(
+          beta.colptr(b), S,
+          [&](uword i) { return g_pp[i]; },
+          min_group, welch
+        );
+        if (!finite_(tp)) continue;
+        max_ext = std::max(max_ext, perm_tail_extreme(tp, tail));
+        if (in_null && finite_(stat[b])) {
+          v_loc[b] += 1.0;
+          c_loc[b] += perm_tail_p(stat[b], tp, tail);
+        }
+      }
+      max_null[pp] = max_ext;
+    }
+  }
+
+  std::vector<double> null_sorted;
+  null_sorted.reserve(P - first);
+  for (uword pp = first; pp < P; ++pp) null_sorted.push_back(max_null[pp]);
+  std::sort(null_sorted.begin(), null_sorted.end());
+
+  for (uword b = 0; b < B; ++b) {
+    const double tobs = stat[b];
     if (!finite_(tobs)) {
       p_perm[b] = p_fwer[b] = NA_REAL;
       continue;
     }
-    const double obs_ext = perm_tail_extreme(tobs, tail);
-    double count = 0.0, count_fwer = 0.0;
-    for (uword pp = first; pp < P; ++pp) {
-      double psum0 = 0.0, psum1 = 0.0, psumsq0 = 0.0, psumsq1 = 0.0;
-      int pn0 = 0, pn1 = 0;
-      for (uword i = 0; i < S; ++i) {
-        const double y = beta(i, b);
-        if (!finite_(y)) continue;
-        if (group_mat(pp, i) == 1) {
-          psum1 += y; psumsq1 += y * y; ++pn1;
-        } else {
-          psum0 += y; psumsq0 += y * y; ++pn0;
-        }
-      }
-      const double tnull = t_twosample_from_sums(psum0, psumsq0, pn0, psum1, psumsq1, pn1, welch);
-      count += perm_tail_p(tobs, tnull, tail);
-      if (max_null[pp] >= obs_ext) count_fwer += 1.0;
+    double count = 0.0, valid = 0.0;
+    for (int t = 0; t < n_workers; ++t) {
+      count += count_tls[t][b];
+      valid += valid_tls[t][b];
     }
-    p_perm[b] = (count + 1.0) / (n_null + 1.0);
-    p_fwer[b] = (count_fwer + 1.0) / (n_null + 1.0);
+    const double obs_ext = perm_tail_extreme(tobs, tail);
+    const double cut = obs_ext - 1e-12 * std::max(1.0, std::fabs(obs_ext));
+    const auto it = std::lower_bound(null_sorted.begin(), null_sorted.end(), cut);
+    const double count_fwer = static_cast<double>(null_sorted.end() - it);
+    p_perm[b] = (count + 1.0) / (valid + 1.0);
+    p_fwer[b] = std::max(p_perm[b], (count_fwer + 1.0) / (n_null + 1.0));
   }
 
   return Rcpp::List::create(

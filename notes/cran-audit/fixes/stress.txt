@@ -1,0 +1,11 @@
+
+Attaching package: ‘fmrigds’
+
+The following object is masked from ‘package:stats’:
+
+    contrasts
+
+   user  system elapsed 
+  1.378   0.040   1.425 
+      Min.    1st Qu.     Median       Mean    3rd Qu.       Max. 
+-0.0714234 -0.0147422 -0.0051631 -0.0106004 -0.0008822  0.0000000 

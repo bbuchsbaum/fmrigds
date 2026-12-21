@@ -39,6 +39,10 @@
   }
 
   sample_labels <- as.character(sample_labels)
+  if (.row_names_info(row_data, 1L) < 0L && nrow(row_data) == length(sample_labels)) {
+    rownames(row_data) <- sample_labels
+    return(row_data)
+  }
   rn <- rownames(row_data)
   if (!is.null(rn) && !anyNA(rn) && !anyDuplicated(rn)) {
     missing <- setdiff(sample_labels, rn)
@@ -96,6 +100,13 @@
 #'   contrast-level metadata during ingestion.
 #'
 #' @return A [`gds_plan`][as_plan()]
+#' @examples
+#' d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+#'                  contrast = "task", stringsAsFactors = FALSE)
+#' d$beta <- 1:6
+#' d$var <- 1
+#' plan <- gds(d, format = "tabular")
+#' subjects(plan)
 #' @export
 gds <- function(source,
                 format = c("auto", ls(.adapter_registry)),
@@ -193,6 +204,11 @@ if (!is.null(contrast_names)) plan$meta$contrast_names <- contrast_names
 #' @param col_data Data frame keyed by subject identifiers (rownames)
 #'
 #' @return A [`gds_plan`][as_plan()] (for plans/sources) or a [`gds`] (for realised objects)
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_col_data(g, data.frame(age = c(42, 36), row.names = c("a", "b")))
+#' col_data(p)
 #' @export
 with_col_data <- function(x, col_data) {
   if (inherits(x, "gds")) {
@@ -213,6 +229,11 @@ with_col_data <- function(x, col_data) {
 #' @param row_data Data frame keyed by sample identifiers (rownames) when available
 #'
 #' @return A [`gds_plan`][as_plan()] (for plans/sources) or a [`gds`] (for realised objects)
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_row_data(g, data.frame(region = c("L", "R"), row.names = c("left", "right")))
+#' row_data(p)
 #' @export
 with_row_data <- function(x, row_data) {
   if (inherits(x, "gds")) {
@@ -237,6 +258,11 @@ with_row_data <- function(x, row_data) {
 #' @param contrast_data Data frame keyed by contrast identifiers (rownames)
 #'
 #' @return A [`gds_plan`][as_plan()] (for plans/sources) or a [`gds`] (for realised objects)
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' p <- with_contrast_data(g, data.frame(condition = "visual", row.names = "task"))
+#' contrast_data(p)
 #' @export
 with_contrast_data <- function(x, contrast_data) {
   if (inherits(x, "gds")) {

@@ -35,3 +35,7 @@ Object of class \code{c("gds_map_family", "gds_map")}
 \description{
 Create a subject-aware map family
 }
+\examples{
+s <- space_sample_labels(c("left", "right"))
+MapFamily("identity", s, s, type = "linear", by_subject = list(a = diag(2)))
+}

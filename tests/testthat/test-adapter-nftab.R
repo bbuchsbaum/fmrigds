@@ -462,3 +462,10 @@ test_that("register_nftab_adapter registers in the adapter registry", {
   expect_true(!is.null(adapter))
   expect_true(is.function(adapter$detect))
 })
+
+test_that("nftab execution detects changed subject order", {
+  tab <- .make_test_nftab()
+  p <- gds(tab, features = c(signal = "roi_beta"))
+  p$source$probe$subjects <- rev(p$source$probe$subjects)
+  expect_error(compute(p), "axis changed")
+})

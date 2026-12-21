@@ -113,15 +113,29 @@ NumericVector sabha_pi0_smooth_cpp(NumericVector pi0_raw, List neighbors,
         continue;
       }
       
-      NumericVector nb = as<NumericVector>(nb_sexp);
       double mean_nb = 0.0;
       int cnt = 0;
-      
-      for (int k = 0; k < nb.size(); ++k) {
-        int j = nb[k] - 1;  // Convert to 0-based
-        if (j >= 0 && j < G && j != g && R_finite(cur[j])) {
-          mean_nb += cur[j];
-          ++cnt;
+
+      if (TYPEOF(nb_sexp) == INTSXP) {
+        IntegerVector nb = as<IntegerVector>(nb_sexp);
+        for (int k = 0; k < nb.size(); ++k) {
+          if (IntegerVector::is_na(nb[k])) continue;
+          int j = nb[k] - 1;  // Convert to 0-based
+          if (j >= 0 && j < G && j != g && R_finite(cur[j])) {
+            mean_nb += cur[j];
+            ++cnt;
+          }
+        }
+      } else {
+        NumericVector nb = as<NumericVector>(nb_sexp);
+        for (int k = 0; k < nb.size(); ++k) {
+          double val = nb[k];
+          if (!R_finite(val)) continue;
+          int j = static_cast<int>(val) - 1;  // Convert to 0-based
+          if (j >= 0 && j < G && j != g && R_finite(cur[j])) {
+            mean_nb += cur[j];
+            ++cnt;
+          }
         }
       }
       
@@ -155,25 +169,27 @@ List sabha_weighted_bh_cpp(NumericVector p, NumericVector w, double alpha) {
   // Clone weights to avoid modifying input
   NumericVector weights = clone(w);
   
-  // Normalize weights to sum = n
-  double sw = 0.0;
+  // Normalize weights to sum = n_valid.
+  // Handle +Inf weights (e.g., min_pi0 == 0 with pi0_sm == 0) as the exact
+  // limit pi0 -> 0+: all weight mass concentrates on the +Inf entries.
   int n_valid = 0;
-  
+  int n_inf = 0;
+  double max_w = 0.0;
+
   for (int i = 0; i < n; ++i) {
     if (!R_finite(p[i])) {
       weights[i] = 0.0;  // Zero weight for NA p-values
       continue;
     }
-    
-    double wi = weights[i];
-    if (!R_finite(wi) || wi <= 0) {
-      wi = 1e-8;  // Small positive weight
-    }
-    weights[i] = wi;
-    sw += wi;
     n_valid++;
+    double wi = weights[i];
+    if (std::isinf(wi) && wi > 0.0) {
+      n_inf++;
+    } else if (R_finite(wi) && wi > 0.0) {
+      if (wi > max_w) max_w = wi;
+    }
   }
-  
+
   if (n_valid == 0) {
     // No valid p-values
     return List::create(
@@ -183,35 +199,65 @@ List sabha_weighted_bh_cpp(NumericVector p, NumericVector w, double alpha) {
       _["w_norm"] = weights
     );
   }
-  
-  // Scale weights so sum = n_valid
-  double scale = (sw > 0.0) ? ((double)n_valid / sw) : 1.0;
-  for (int i = 0; i < n; ++i) {
-    weights[i] *= scale;
+
+  if (n_inf > 0) {
+    const double w_inf = (double)n_valid / (double)n_inf;
+    for (int i = 0; i < n; ++i) {
+      if (!R_finite(p[i])) {
+        weights[i] = 0.0;
+      } else {
+        double wi = weights[i];
+        weights[i] = (std::isinf(wi) && wi > 0.0) ? w_inf : 0.0;
+      }
+    }
+  } else {
+    const double inv_max = (max_w > 0.0) ? (1.0 / max_w) : 1.0;
+    double sw_scaled = 0.0;
+    for (int i = 0; i < n; ++i) {
+      if (!R_finite(p[i])) continue;
+      double wi = weights[i];
+      if (!R_finite(wi) || wi <= 0.0) {
+        wi = 1e-8;
+      }
+      double ws = wi * inv_max;
+      weights[i] = ws;
+      sw_scaled += ws;
+    }
+    const double scale = (sw_scaled > 0.0) ? ((double)n_valid / sw_scaled) : 1.0;
+    for (int i = 0; i < n; ++i) {
+      if (R_finite(p[i])) {
+        weights[i] *= scale;
+      }
+    }
   }
-  
+
   // Build q = p / w and sort
   std::vector<std::pair<double, int>> arr;
   arr.reserve(n_valid);
-  
+
   for (int i = 0; i < n; ++i) {
     if (!R_finite(p[i])) continue;
-    
-    double qi = (weights[i] > 0) ? (p[i] / weights[i]) : R_PosInf;
-    if (!R_finite(qi)) qi = R_PosInf;
-    
+
+    double qi;
+    if (weights[i] > 0.0) {
+      qi = p[i] / weights[i];
+      if (!R_finite(qi)) qi = R_PosInf;
+    } else {
+      qi = (p[i] <= 0.0) ? 0.0 : R_PosInf;
+    }
+
     arr.emplace_back(qi, i);
   }
-  
+
   std::sort(arr.begin(), arr.end(),
             [](const std::pair<double, int>& a, const std::pair<double, int>& b) {
               return a.first < b.first;
             });
-  
+
   // Find largest k with q_(k) <= alpha * k / n_valid
   int kmax = 0;
   double tstar = 0.0;
-  
+
   for (int k = 1; k <= n_valid; ++k) {
     double thresh = alpha * ((double)k / (double)n_valid);
     if (arr[k-1].first <= thresh) {
@@ -219,15 +265,20 @@ List sabha_weighted_bh_cpp(NumericVector p, NumericVector w, double alpha) {
       tstar = thresh;
     }
   }
-  
-  // Build rejection vector
+
+  // Build rejection vector directly from the sorted scaled p-values so
+  // sum(reject) is always consistent with kmax without multiplication drift.
   LogicalVector reject(n, false);
-  
+
   if (kmax > 0) {
-    // Reject all i with p[i] <= tstar * w[i]
-    for (int i = 0; i < n; ++i) {
-      if (R_finite(p[i]) && weights[i] > 0 && p[i] <= tstar * weights[i]) {
-        reject[i] = true;
+    for (int k = 0; k < kmax; ++k) {
+      reject[arr[k].second] = true;
+    }
+    for (int k = kmax; k < n_valid; ++k) {
+      if (arr[k].first <= tstar) {
+        reject[arr[k].second] = true;
+      } else {
+        break;
       }
     }
   }
@@ -245,10 +296,11 @@ List sabha_weighted_bh_cpp(NumericVector p, NumericVector w, double alpha) {
 NumericVector sabha_bh_qvalues_scaled_cpp(NumericVector q) {
   int n = q.size();
   
-  // Count valid values
+  // Count valid values (include +Inf scaled p' from zero-weight valid tests;
+  // only skip NA/NaN).
   int n_valid = 0;
   for (int i = 0; i < n; ++i) {
-    if (R_finite(q[i])) n_valid++;
+    if (!ISNAN(q[i])) n_valid++;
   }
   
   if (n_valid == 0) {
@@ -260,7 +312,7 @@ NumericVector sabha_bh_qvalues_scaled_cpp(NumericVector q) {
   arr.reserve(n_valid);
   
   for (int i = 0; i < n; ++i) {
-    if (!R_finite(q[i])) continue;
+    if (ISNAN(q[i])) continue;
     
     double qi = q[i];
     if (qi < 0.0) qi = 0.0;

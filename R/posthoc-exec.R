@@ -4,11 +4,18 @@ apply_posthoc <- function(node, arrays, context = list()) {
   name <- node$method
   ph <- get_posthoc(name)
   if (is.null(ph)) stop("Unknown post-hoc method: ", name, call. = FALSE)
+  opts <- utils::modifyList(context %||% list(), node$options %||% list())
   req <- ph$requires %||% character(0)
+  # When an FDR method explicitly specifies options$source (e.g. "p_perm" or
+  # "p_contrast:foo") and that assay already exists, do not fail trying to
+  # auto-derive a bare `p`.
+  if (length(req) && !is.null(opts$source) && identical(req, "p") &&
+      opts$source %in% names(arrays)) {
+    req <- character(0)
+  }
   if (length(req)) {
     arrays <- .ensure_required_arrays(arrays, req)
   }
-  opts <- utils::modifyList(context %||% list(), node$options %||% list())
   raw_res <- ph$fun(arrays, opts)
   attachments <- list()
 

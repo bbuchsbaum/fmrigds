@@ -12,8 +12,8 @@ use_weight(g, name)
 \item{name}{Assay name to use as custom weights}
 }
 \value{
-A list(list) suitable to splice into reduce():
-list(weights = "custom", options = list(custom_weights = \if{html}{\out{<array>}}))
+A list suitable to splice into \code{\link[=reduce]{reduce()}}:
+\code{list(weights = "custom", options = list(custom_weights = array))}
 }
 \description{
 Custom weights are currently unsupported by the built-in registered

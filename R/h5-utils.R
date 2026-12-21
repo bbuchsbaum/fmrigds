@@ -67,20 +67,36 @@
   unserialize(con)
 }
 
-.h5_read_alignments <- function(h5) {
+.h5_read_alignments <- function(h5, trusted = isTRUE(getOption("fmrigds.trust_h5_unserialize", FALSE))) {
   if (!.h5_safe_exists(h5, "/gds/alignments")) return(list())
   grp <- h5$open("/gds/alignments")
-  on.exit(grp$close())
   entries <- grp$ls()
   names <- if (is.data.frame(entries)) entries$name else entries
   grp$close()
-  on.exit(NULL)
   out <- list()
   for (nm in names) {
-    ds <- h5$open(paste0("/gds/alignments/", nm, "/serialized"))
-    lines <- ds$read()
-    ds$close()
-    out[[nm]] <- .deserialize_map_family_lines(lines)
+    json_path <- paste0("/gds/alignments/", nm, "/json")
+    ser_path <- paste0("/gds/alignments/", nm, "/serialized")
+    if (.h5_safe_exists(h5, json_path)) {
+      ds <- h5$open(json_path)
+      raw_json <- ds$read()
+      ds$close()
+      parsed <- jsonlite::fromJSON(as.character(raw_json), simplifyVector = FALSE)
+      out[[nm]] <- .deserialize_map_families(stats::setNames(list(parsed), nm), trusted = trusted)[[1L]]
+    } else if (.h5_safe_exists(h5, ser_path)) {
+      if (!isTRUE(trusted)) {
+        warning(
+          "Skipping legacy R-serialized HDF5 alignment '", nm,
+          "'; set options(fmrigds.trust_h5_unserialize = TRUE) only for trusted files.",
+          call. = FALSE
+        )
+        next
+      }
+      ds <- h5$open(ser_path)
+      lines <- ds$read()
+      ds$close()
+      out[[nm]] <- .deserialize_map_family_lines(lines)
+    }
   }
   out
 }
@@ -88,12 +104,12 @@
 .h5_read_axis_table <- function(h5, path, ids, what = "metadata") {
   if (!.h5_safe_exists(h5, path)) return(NULL)
   tbl <- h5$open(path)
-  on.exit(tbl$close())
+  on.exit(tbl$close(), add = TRUE, after = FALSE)
   if (!tbl$exists("schema")) return(NULL)
   schema_ds <- tbl$open("schema")
-  on.exit(schema_ds$close(), add = TRUE)
-  schema <- tryCatch(jsonlite::fromJSON(schema_ds$read(), simplifyDataFrame = TRUE), error = function(e) NULL)
+  schema_raw <- schema_ds$read()
   schema_ds$close()
+  schema <- tryCatch(jsonlite::fromJSON(schema_raw, simplifyDataFrame = TRUE), error = function(e) NULL)
   if (is.null(schema)) return(NULL)
   if (is.data.frame(schema)) {
     entries <- split(schema, seq_len(nrow(schema)))
@@ -114,6 +130,16 @@
       next
     }
     val <- switch(type,
+      factor = {
+        spec <- jsonlite::fromJSON(entry$spec[[1L]])
+        lev <- as.character(spec$levels)
+        f <- factor(as.integer(val), levels = seq_along(lev),
+                    labels = lev, ordered = isTRUE(spec$ordered))
+        ct <- spec$contrasts
+        if (is.matrix(ct)) dimnames(ct) <- list(lev, spec$columns)
+        if (!is.null(ct)) attr(f, "contrasts") <- ct
+        f
+      },
       logical = as.logical(val),
       integer = as.integer(val),
       numeric = as.numeric(val),

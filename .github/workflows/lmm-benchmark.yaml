@@ -17,7 +17,16 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgload, any::lme4, local::.
+          # Keep development sources out of the CRAN DESCRIPTION.
+          extra-packages: |
+            any::pkgload
+            any::lme4
+            local::.
+            github::bbuchsbaum/fmridataset
+            github::bbuchsbaum/fmristore
+            github::bbuchsbaum/multidesign
+            github::bbuchsbaum/neurotabs
+            github::bbuchsbaum/neurothresh
 
       - name: Run repeated-measures LMM benchmark
         run: scripts/ci_lmm_benchmark.R

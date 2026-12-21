@@ -31,3 +31,12 @@ Updated plan
 \description{
 Add a space transformation to a plan
 }
+\examples{
+d <- expand.grid(sample = c("left", "right"), subject = c("s1", "s2", "s3"),
+                 contrast = "task", stringsAsFactors = FALSE)
+d$beta <- 1:6
+d$var <- 1
+plan <- gds(d, format = "tabular")
+pooled <- map_to(plan, space_sample_labels("mean"), matrix(c(0.5, 0.5), 1))
+assay(compute(pooled), "beta")
+}

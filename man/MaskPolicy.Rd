@@ -26,3 +26,6 @@ A mask policy object
 \description{
 Define a mask policy
 }
+\examples{
+MaskPolicy(rule = "threshold", threshold = 0.75)
+}

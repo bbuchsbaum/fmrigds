@@ -8,6 +8,11 @@
 #' @param ... Additional arguments passed to methods
 #'
 #' @return A `gds` object
+#' @examples
+#' g <- as_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'             space = space_sample_labels(c("left", "right")),
+#'             subjects = c("a", "b"), contrasts = "task")
+#' dim(assay(g))
 #' @export
 as_gds <- function(x, ...) UseMethod("as_gds")
 
@@ -116,13 +121,15 @@ as_gds.data.frame <- function(x,
                               ...) {
   mapping <- utils::modifyList(
     list(sample = "sample", subject = "subject", contrast = "contrast",
-         assays = list(beta = "beta", var = "var", se = NULL),
+         assays = list(beta = "beta", var = "var", se = "se"),
          contrast_data = NULL,
          roi = NULL),
     mapping %||% list()
   )
   effect_cols <- mapping$assays
   effect_cols <- effect_cols[!vapply(effect_cols, is.null, logical(1L))]
+  # Keep only mapped assay columns present in x (matching tabular adapter)
+  effect_cols <- effect_cols[vapply(effect_cols, function(col) col %in% names(x), logical(1L))]
 
   # Reuse tabular adapter's probe/read logic on in-memory data
   handle <- list(data = x, path = "<memory>")
@@ -138,13 +145,17 @@ as_gds.data.frame <- function(x,
   )
   arrs <- .tabular_read(
     handle,
-    assays = names(effect_cols),
+    assays = probe$assays,
     effect_cols = effect_cols,
     subject_col = mapping$subject,
     sample_col = mapping$sample,
     roi_col = mapping$roi,
     contrast_col = mapping$contrast
   )
+  meta_out <- metadata %||% list()
+  if (isTRUE(probe$metadata$synthetic_var) && is.null(meta_out$synthetic_var)) {
+    meta_out$synthetic_var <- TRUE
+  }
   g <- new_gds(
     arrs,
     probe$space,
@@ -152,7 +163,7 @@ as_gds.data.frame <- function(x,
     probe$contrasts,
     col_data = col_data,
     row_data = row_data,
-    metadata = metadata
+    metadata = meta_out
   )
   contrast_df <- contrast_data %||% probe$contrast_data %||% NULL
   if (!is.null(contrast_df)) {
@@ -199,6 +210,13 @@ as_gds.nftab <- function(x, feature = NULL, ...) {
 #' @param formula Model formula (or string convertible via [stats::as.formula])
 #'
 #' @return A numeric model matrix
+#' @examples
+#' cd <- data.frame(age = c(25, 35, 45), row.names = c("s1", "s2", "s3"))
+#' g <- as_gds(
+#'   list(beta = array(1:6, c(2, 3, 1)), var = array(0.1, c(2, 3, 1))),
+#'   subjects = rownames(cd), contrasts = "c1", col_data = cd
+#' )
+#' model_matrix(g, ~ 1 + age)
 #' @export
 model_matrix <- function(x, formula) {
   f <- tryCatch(if (inherits(formula, "formula")) formula else stats::as.formula(formula), error = function(e) NULL)

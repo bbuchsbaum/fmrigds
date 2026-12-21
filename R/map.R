@@ -9,6 +9,10 @@
 #' @param name Optional map name
 #'
 #' @return Object of class `c("map_linear", "gds_map")`
+#' @examples
+#' s <- space_sample_labels(c("left", "right"))
+#' m <- map_linear(s, space_sample_labels("mean"), matrix(c(0.5, 0.5), nrow = 1))
+#' m$operator
 #' @export
 map_linear <- function(from_space,
                        to_space,
@@ -48,6 +52,9 @@ map_linear <- function(from_space,
 #'
 #' @return Object of class `c("gds_map_family", "gds_map")`
 #' @name MapFamily
+#' @examples
+#' s <- space_sample_labels(c("left", "right"))
+#' MapFamily("identity", s, s, type = "linear", by_subject = list(a = diag(2)))
 #' @export
 MapFamily <- function(name,
                       from_space,
@@ -84,6 +91,9 @@ MapFamily <- function(name,
 #' @param uncertainty Uncertainty rule (default: independent)
 #'
 #' @return A MapFamily object with orthogonal traits
+#' @examples
+#' s <- space_sample_labels(c("left", "right"))
+#' OrthogonalFamily("rotation", s, s, list(a = matrix(c(0, 1, -1, 0), 2)))
 #' @export
 OrthogonalFamily <- function(name,
                              from_space,
@@ -110,6 +120,9 @@ OrthogonalFamily <- function(name,
 #' @param uncertainty Uncertainty rule (default: independent)
 #'
 #' @return A MapFamily object with mass-preserving traits
+#' @examples
+#' s <- space_sample_labels(c("left", "right"))
+#' OTFamily("transport", s, s, list(a = diag(2) / 2))
 #' @export
 OTFamily <- function(name,
                      from_space,
@@ -168,6 +181,8 @@ WarpFamily <- function(name,
 #'
 #' @return Uncertainty rule descriptor
 #' @name UncertaintyRule
+#' @examples
+#' UncertaintyRule("independent")
 #' @export
 UncertaintyRule <- function(mode = c("independent", "cov_provider", "kernel", "none"),
                             df_rule = NULL,

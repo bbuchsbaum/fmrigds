@@ -14,7 +14,6 @@ resource_files:
 - albers.css
 - albers.js
 - albers-header.html
-- fonts
 
 vignette: |
   %\VignetteIndexEntry{Reading fmristore HDF5 files}
@@ -165,7 +164,7 @@ must tell fmrigds how to convert timepoints into contrasts using a
 ```r
 plan <- gds("parcellated.h5")
 g <- compute(plan)
-contrasts(g)  # c("t_001", "t_002", "t_003", ...)
+contrasts(g)  # c("t1", "t2", "t3", ...)
 ```
 
 Use this when you want to analyse the full timecourse.
@@ -175,7 +174,7 @@ Use this when you want to analyse the full timecourse.
 ```r
 plan <- gds("parcellated.h5", temporal_policy = "mean")
 g <- compute(plan)
-contrasts(g)  # "mean"
+contrasts(g)  # "t1"
 ```
 
 Only `beta` is averaged; `var`/`se` become `NA` (no uncertainty is
@@ -250,11 +249,12 @@ raw <- compute(
   block = list(sample = 1:10, contrast = 1)
 )
 
-# Read specific subjects
+# Read specific subjects by position (matched from probe labels)
+sub_idx <- match(c("sub-01", "sub-03"), plan$source$probe$subjects)
 raw <- compute(
   plan,
   assays = c("beta", "var"),
-  block = list(subject = c("sub-01", "sub-03"))
+  block = list(subject = sub_idx)
 )
 ```
 

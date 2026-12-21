@@ -15,3 +15,9 @@ Character vector of subject IDs
 \description{
 Extract subject identifiers from a GDS object
 }
+\examples{
+d <- data.frame(sample = "ROI", subject = c("a", "b"), contrast = "task",
+                beta = c(2, 4), var = c(1, 2))
+p <- gds(d, format = "tabular")
+subjects(p)
+}

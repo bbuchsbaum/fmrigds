@@ -83,3 +83,9 @@ Provides a lightweight front door for external packages holding data in
 memory (lists, arrays, data.frames) to construct a validated GDS without
 going through on-disk adapters.
 }
+\examples{
+g <- as_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+            space = space_sample_labels(c("left", "right")),
+            subjects = c("a", "b"), contrasts = "task")
+dim(assay(g))
+}

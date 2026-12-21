@@ -164,7 +164,11 @@
   ext <- tolower(tools::file_ext(path))
   # Identifier columns are read as character so "001" is not turned into 1;
   # other columns keep leading zeros as character too.
-  fread_args <- list(data.table = FALSE, keepLeadingZeros = TRUE)
+  fread_args <- list(
+    data.table = FALSE,
+    keepLeadingZeros = TRUE,
+    nThread = .resolve_thread_count()
+  )
   if (!is.null(id_col)) fread_args$colClasses <- list(character = id_col)
   df <- switch(ext,
     csv = do.call(data.table::fread, c(list(path), fread_args)),
@@ -185,7 +189,13 @@
   ext <- tolower(tools::file_ext(path))
   if (identical(ext, "parquet")) return(NULL)
   sep <- if (identical(ext, "tsv")) "\t" else "auto"
-  names(data.table::fread(path, sep = sep, nrows = 0L, data.table = FALSE))
+  names(data.table::fread(
+    path,
+    sep = sep,
+    nrows = 0L,
+    data.table = FALSE,
+    nThread = .resolve_thread_count()
+  ))
 }
 
 # `id_col` is the requested id column; `required = TRUE` (an explicit
@@ -577,7 +587,7 @@
     "  --catalog-root <dir>\n",
     "  --catalog-pattern <glob>       Default: **/*.nii*\n",
     "  --catalog-regex <regex>        Optional named capture groups\n",
-    "  --assay <name=pattern>         Repeatable, e.g. beta=cope, se=varcope\n",
+    "  --assay <name=pattern>         Repeatable, e.g. beta=cope, var=varcope\n",
     "  --mask <path>                  Optional mask for NIfTI catalog ingestion\n\n",
     "Tabular/fmristore helpers:\n",
     "  --subject-col <name>           Default: subject\n",
@@ -623,7 +633,7 @@
     "Usage:\n",
     "  fmrigds run --input group.csv --reduce fixed --out results.h5\n",
     "  fmrigds run --load-plan plan.json\n",
-    "  fmrigds run --catalog-root study_dir --assay beta=cope --assay se=varcope \\\n",
+    "  fmrigds run --catalog-root study_dir --assay beta=cope --assay var=varcope \\\n",
     "    --reduce fixed --derive t,p --posthoc fdr:bh --out group_results.h5\n\n"
   )
   .cli_help_shared_source()
@@ -663,7 +673,7 @@
     "fmrigds probe -- inspect a source or saved plan\n\n",
     "Usage:\n",
     "  fmrigds probe --input group.csv\n",
-    "  fmrigds probe --catalog-root study_dir --assay beta=cope --assay se=varcope\n",
+    "  fmrigds probe --catalog-root study_dir --assay beta=cope --assay var=varcope\n",
     "  fmrigds probe --load-plan plan.json\n\n"
   )
   .cli_help_shared_source()

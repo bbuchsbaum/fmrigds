@@ -24,7 +24,7 @@ register_h5_adapter <- function() {
   if (!ext %in% c("h5", "hdf5")) return(FALSE)
   if (!requireNamespace("hdf5r", quietly = TRUE)) return(FALSE)
   h5 <- hdf5r::H5File$new(source, mode = "r")
-  on.exit(h5$close())
+  on.exit(h5$close_all())
   if (h5$exists("/gds")) return(1.0)
   FALSE
 }
@@ -38,7 +38,11 @@ register_h5_adapter <- function() {
       call. = FALSE
     )
   }
-  list(file = hdf5r::H5File$new(source, mode = mode), path = source)
+  list(
+    file = hdf5r::H5File$new(source, mode = mode),
+    path = source,
+    cache = new.env(parent = emptyenv())
+  )
 }
 
 .h5_probe <- function(handle, ...) {
@@ -103,14 +107,16 @@ register_h5_adapter <- function() {
     parcels = space_parcels(.h5_read_dataset(h5, "/gds/space/parcels/labels")),
     sample_labels = {
       labels <- if (space_group$exists("sample_labels/labels")) {
-        .h5_read_dataset(h5, "/gds/space/sample_labels/labels")
+        as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))
       } else {
-        subjects
+        as.character(seq_len(dims_raw[1]))
       }
       space_sample_labels(labels)
     },
     stop("Unsupported space type in HDF5: ", type, call. = FALSE)
   )
+  metadata <- .h5_read_metadata(h5, schema_num, handle$path)
+  metadata$synthetic_var <- .h5_synthetic_variance(h5)
   maps <- .h5_read_alignments(h5)
   col_data <- .h5_read_subjects_table(h5, subjects)
   sample_ids <- if (inherits(space, "space_sample_labels") || inherits(space, "space_parcels")) {
@@ -129,7 +135,7 @@ register_h5_adapter <- function() {
     contrasts = as.character(contrasts),
     space = space,
     maps = maps,
-    metadata = list(schema_version = schema_num, source_file = handle$path),
+    metadata = metadata,
     columns = list(),
     col_data = col_data,
     row_data = row_data,
@@ -143,22 +149,41 @@ register_h5_adapter <- function() {
                      block = NULL,
                      ...) {
   h5 <- handle$file
-  assays_group <- h5$open("/gds/assays")
-  on.exit(assays_group$close())
+  cache <- handle$cache %||% new.env(parent = emptyenv())
   first_path <- paste0("/gds/assays/", assays[[1]])
-  dims <- .h5_dataset_dims(h5, first_path)
+  dims <- cache$dims %||% {
+    d <- .h5_dataset_dims(h5, first_path)
+    cache$dims <- d
+    d
+  }
   samples_idx <- .normalize_block_index(block$sample %||% NULL, dims[1], "sample")
   subject_idx <- .normalize_block_index(block$subject %||% NULL, dims[2], "subject")
   contrast_idx <- .normalize_block_index(block$contrast %||% NULL, dims[3], "contrast")
   index <- list(samples_idx, subject_idx, contrast_idx)
-  subjects <- as.character(.h5_read_dataset(h5, "/gds/axes/subjects"))[subject_idx]
-  contrasts <- as.character(.h5_read_dataset(h5, "/gds/axes/contrasts"))[contrast_idx]
-  sample_labels <- if (.h5_safe_exists(h5, "/gds/space/parcels/labels")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/parcels/labels"))[samples_idx]
-  } else if (.h5_safe_exists(h5, "/gds/space/sample_labels/labels")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))[samples_idx]
-  } else if (.h5_safe_exists(h5, "/gds/space/voxel/mask_idx")) {
-    as.character(.h5_read_dataset(h5, "/gds/space/voxel/mask_idx"))[samples_idx]
+
+  if (is.null(cache$subjects)) {
+    cache$subjects <- as.character(.h5_read_dataset(h5, "/gds/axes/subjects"))
+  }
+  if (is.null(cache$contrasts)) {
+    cache$contrasts <- as.character(.h5_read_dataset(h5, "/gds/axes/contrasts"))
+  }
+  if (!isTRUE(cache$sample_labels_loaded)) {
+    cache$all_sample_labels <- if (.h5_safe_exists(h5, "/gds/space/parcels/labels")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/parcels/labels"))
+    } else if (.h5_safe_exists(h5, "/gds/space/sample_labels/labels")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/sample_labels/labels"))
+    } else if (.h5_safe_exists(h5, "/gds/space/voxel/mask_idx")) {
+      as.character(.h5_read_dataset(h5, "/gds/space/voxel/mask_idx"))
+    } else {
+      NULL
+    }
+    cache$sample_labels_loaded <- TRUE
+  }
+
+  subjects <- cache$subjects[subject_idx]
+  contrasts <- cache$contrasts[contrast_idx]
+  sample_labels <- if (!is.null(cache$all_sample_labels)) {
+    cache$all_sample_labels[samples_idx]
   } else {
     as.character(samples_idx)
   }
@@ -176,6 +201,46 @@ register_h5_adapter <- function() {
 }
 
 .h5_close <- function(handle) {
-  handle$file$close()
+  handle$file$close_all()
   invisible(NULL)
+}
+
+.h5_read_metadata <- function(h5, schema_num, source_path) {
+  meta <- list()
+  if (.h5_safe_exists(h5, "/gds/metadata/json")) {
+    parsed <- tryCatch(
+      jsonlite::fromJSON(as.character(.h5_read_dataset(h5, "/gds/metadata/json")), simplifyVector = TRUE),
+      error = function(e) NULL
+    )
+    if (is.list(parsed)) {
+      meta <- parsed
+    }
+  }
+  if (.h5_safe_exists(h5, "/gds/provenance/log")) {
+    prov_log <- tryCatch(as.character(.h5_read_dataset(h5, "/gds/provenance/log")), error = function(e) character())
+    if (is.null(meta$provenance) || !is.list(meta$provenance)) meta$provenance <- list()
+    if (!length(meta$provenance$log) && length(prov_log)) {
+      meta$provenance$log <- prov_log
+    }
+  }
+  meta$schema_version <- schema_num
+  meta$source_file <- source_path
+  meta
+}
+
+.h5_synthetic_variance <- function(h5) {
+  # Small dedicated dataset for new stores. Old stores carry the flag only
+  # in the potentially large metadata document.
+  if (.h5_safe_exists(h5, "/gds/metadata/synthetic_var")) {
+    flag <- as.integer(.h5_read_dataset(h5, "/gds/metadata/synthetic_var"))
+    if (length(flag) != 1L || !flag %in% 0:1) stop("Invalid synthetic_var in HDF5 metadata.")
+    return(as.logical(flag))
+  }
+  if (!.h5_safe_exists(h5, "/gds/metadata/json")) return(NULL)
+  stored <- jsonlite::parse_json(as.character(.h5_read_dataset(h5, "/gds/metadata/json")))
+  flag <- stored[["synthetic_var"]]
+  if (!is.null(flag) && !isTRUE(flag) && !identical(flag, FALSE)) {
+    stop("Invalid synthetic_var in HDF5 metadata.")
+  }
+  flag
 }

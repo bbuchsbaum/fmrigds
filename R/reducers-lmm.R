@@ -203,45 +203,96 @@ NULL
 
 # Between/within ("containment") degrees of freedom ---------------------------
 #
-# A fixed-effect column that is constant within every subject block is a
-# between-subject term. Its information comes from subject-level variation
-# only, so its t-test uses df = N - rank(X_between), where X_between holds the
-# between-subject columns (including the intercept) at one row per subject.
-# Every other (within-subject) column keeps the residual df N*K - p. Using
-# N*K - p for between-subject terms is anti-conservative.
-.lmm_between_within_df <- function(X, n_repeat) {
+# Pinheiro & Bates (2000) inner-outer / containment degrees of freedom:
+# - Between-subject columns (constant within every subject block) use
+#   df_between = N - rank(X_between).
+# - For random-slope models (W_block with 2 columns [1, w]), within-subject
+#   columns spanned by [1, w] inside each subject block vary at the subject
+#   random-slope level and use df_slope = N - rank(B_slope).
+# - Remaining within-subject columns use df_within = N * (K - 1) - rank_within
+#   (matching nlme::lme() and exact paired t-test df = N - 1 when K = 2).
+.lmm_between_within_df <- function(X, n_repeat, W_block = NULL) {
   n_obs <- nrow(X)
+  p <- ncol(X)
   n_repeat <- as.integer(n_repeat)
   if (n_repeat < 1L || n_obs %% n_repeat != 0L) {
-    return(list(between = rep(FALSE, ncol(X)), df_between = NA_real_))
+    return(list(
+      between = rep(FALSE, p),
+      slope_level = rep(FALSE, p),
+      df_between = NA_real_,
+      df_slope = NA_real_,
+      df_within = NA_real_
+    ))
   }
   n_subject <- n_obs %/% n_repeat
   first_rows <- seq.int(1L, n_obs, by = n_repeat)
-  between <- vapply(seq_len(ncol(X)), function(j) {
+  between <- vapply(seq_len(p), function(j) {
     col <- X[, j]
     ref <- rep(col[first_rows], each = n_repeat)
     tol <- 1e-10 * max(1, max(abs(col)))
     all(abs(col - ref) <= tol)
   }, logical(1))
-  if (!any(between)) {
-    return(list(between = between, df_between = NA_real_))
+  rank_b <- if (any(between)) {
+    qr(X[first_rows, between, drop = FALSE])$rank
+  } else {
+    0L
   }
-  Xb <- X[first_rows, between, drop = FALSE]
-  rank_b <- qr(Xb)$rank
-  list(between = between, df_between = as.numeric(n_subject - rank_b))
+  df_between <- if (any(between)) as.numeric(n_subject - rank_b) else NA_real_
+
+  slope_level <- rep(FALSE, p)
+  df_slope <- NA_real_
+  has_slope_re <- !is.null(W_block) && is.matrix(W_block) && ncol(W_block) >= 2L && nrow(W_block) == n_repeat
+  if (has_slope_re) {
+    W_qr <- qr(W_block)
+    B_slopes <- matrix(0, nrow = n_subject, ncol = 0L)
+    for (j in which(!between)) {
+      mat_j <- matrix(X[, j], nrow = n_repeat, ncol = n_subject)
+      fit_j <- qr.fitted(W_qr, mat_j)
+      tol <- 1e-8 * max(1, max(abs(mat_j)))
+      if (max(abs(mat_j - fit_j)) <= tol) {
+        slope_level[j] <- TRUE
+        coefs_j <- qr.coef(W_qr, mat_j)
+        B_slopes <- cbind(B_slopes, coefs_j[2L, ])
+      }
+    }
+    if (any(slope_level)) {
+      rank_s <- qr(B_slopes)$rank
+      df_slope <- as.numeric(n_subject - rank_s)
+    }
+  }
+
+  n_within_cols <- sum(!between)
+  df_within <- as.numeric(n_subject * (n_repeat - 1L) - n_within_cols)
+  list(
+    between = between,
+    slope_level = slope_level,
+    df_between = df_between,
+    df_slope = df_slope,
+    df_within = df_within
+  )
 }
 
 # Recompute t/p with per-coefficient df and store them as `df_coef` (p x B).
 .lmm_apply_coef_df <- function(fit, design) {
-  info <- .lmm_between_within_df(design$X, design$n_repeat)
+  info <- .lmm_between_within_df(design$X, design$n_repeat, W_block = design$W_block %||% NULL)
   p <- nrow(fit$coef)
   B <- ncol(fit$coef)
-  dfmat <- matrix(as.numeric(fit$df_res), nrow = p, ncol = B, byrow = TRUE)
+  df_res_num <- as.numeric(fit$df_res)
+  finite_res <- is.finite(df_res_num) & df_res_num > 0
+  dfmat <- matrix(NA_real_, nrow = p, ncol = B)
+  df_w <- if (is.finite(info$df_within) && info$df_within >= 1) info$df_within else NA_real_
+  if (any(finite_res)) {
+    dfmat[, finite_res] <- df_w
+  }
   if (any(info$between)) {
-    df_b <- info$df_between
-    if (!is.finite(df_b) || df_b < 1) df_b <- NA_real_
-    row_vals <- ifelse(is.finite(as.numeric(fit$df_res)), df_b, NA_real_)
+    df_b <- if (is.finite(info$df_between) && info$df_between >= 1) info$df_between else NA_real_
+    row_vals <- ifelse(finite_res, df_b, NA_real_)
     dfmat[info$between, ] <- matrix(row_vals, nrow = sum(info$between), ncol = B, byrow = TRUE)
+  }
+  if (any(info$slope_level)) {
+    df_s <- if (is.finite(info$df_slope) && info$df_slope >= 1) info$df_slope else NA_real_
+    row_vals <- ifelse(finite_res, df_s, NA_real_)
+    dfmat[info$slope_level, ] <- matrix(row_vals, nrow = sum(info$slope_level), ncol = B, byrow = TRUE)
   }
   fit$t_coef <- fit$coef / fit$se_coef
   fit$p_coef <- 2 * stats::pt(-abs(fit$t_coef), df = dfmat)
@@ -533,7 +584,7 @@ NULL
       lambda_start <- pooled_fit$theta$lambda_intercept
     }
   }
-  eta_start <- if (is.null(lambda_start) || !is.finite(lambda_start) || lambda_start <= 0) NULL else 0.5 * log(lambda_start)
+  eta_start <- if (is.null(lambda_start) || !is.finite(lambda_start) || lambda_start <= 0) NULL else log(lambda_start)
   theta_start <- pooled_start
 
   for (j in seq_len(n_valid)) {
@@ -597,6 +648,9 @@ NULL
   if (dims[2L] != length(design$subjects) || dims[3L] != design$n_repeat) {
     stop("LMM design metadata is not aligned with beta dimensions", call. = FALSE)
   }
+  if (as.integer(design$n_repeat) < 2L) {
+    stop("lmm:ri requires at least 2 repeated contrasts per subject.", call. = FALSE)
+  }
 
   Y <- .stack_joint_beta_cube(beta)
   valid <- colSums(!is.finite(Y)) == 0L
@@ -619,7 +673,7 @@ NULL
     lambda = rep(NA_real_, n_samples)
   )
 
-  if (any(valid)) {
+  if (any(valid) && nrow(design$X) > p) {
     Y_valid <- Y[, valid, drop = FALSE]
     fit_valid <- if (identical(theta_mode, "pooled")) {
       .lmm_fit_ri_pooled(Y_valid, design, fit_mode = fit_mode)
@@ -681,6 +735,9 @@ NULL
   if (dims[2L] != length(design$subjects) || dims[3L] != design$n_repeat) {
     stop("LMM design metadata is not aligned with beta dimensions", call. = FALSE)
   }
+  if (as.integer(design$n_repeat) < 2L) {
+    stop("lmm:ri_slope1 requires at least 2 repeated contrasts per subject.", call. = FALSE)
+  }
 
   Y <- .stack_joint_beta_cube(beta)
   valid <- colSums(!is.finite(Y)) == 0L
@@ -710,7 +767,7 @@ NULL
     p_coef = matrix(NA_real_, nrow = p, ncol = n_samples)
   )
 
-  if (any(valid)) {
+  if (any(valid) && nrow(design$X) > p) {
     Y_valid <- Y[, valid, drop = FALSE]
     fit_valid <- if (identical(theta_mode, "pooled")) {
       pooled <- .lmm_fit_ris1_pooled(Y_valid, design, fit_mode = fit_mode, covariance_mode = covariance_mode)

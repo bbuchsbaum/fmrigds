@@ -12,6 +12,10 @@
 #'
 #' @return A data.frame in long form with columns `sample`, `subject`,
 #'   `contrast`, plus one column per requested assay.
+#' @examples
+#' g <- new_gds(list(beta = array(1:4, c(2, 2, 1)), var = array(1, c(2, 2, 1))),
+#'              space_sample_labels(c("left", "right")), c("a", "b"), "task")
+#' gds_to_tibble(g, assays = "beta")
 #' @export
 gds_to_tibble <- function(gds,
                           assays = NULL,

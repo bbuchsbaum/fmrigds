@@ -15,3 +15,6 @@ Assay metadata list or NULL if not found
 \description{
 Retrieve assay metadata
 }
+\examples{
+assay_info("beta")
+}

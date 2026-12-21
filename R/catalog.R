@@ -98,35 +98,65 @@ if ("subject" %in% names(x$metadata)) {
 #' @param object An image_catalog object.
 #' @param ... Additional arguments (ignored).
 #'
-#' @return Invisibly returns the catalog.
+#' Summarize an image catalog
+#'
+#' Computes summary counts of files, metadata columns, and assay mappings for
+#' an `image_catalog`.
+#'
+#' @param object An `image_catalog` object.
+#' @param ... Additional arguments (unused).
+#'
+#' @return An object of class `summary.image_catalog` containing summary
+#'   metadata (`n_files`, `root_dir`, `pattern`, `columns`, `assay_map`).
 #' @method summary image_catalog
 #' @rdname summary.image_catalog
 #' @export
 summary.image_catalog <- function(object, ...) {
   meta <- object$metadata
-
-  cat("Image Catalog Summary\n")
-  cat("=====================\n")
-  cat("Total files: ", length(object$files), "\n", sep = "")
-  if (!is.null(object$root_dir)) cat("Root directory: ", object$root_dir, "\n", sep = "")
-  if (!is.null(object$pattern)) cat("Discovery pattern: ", object$pattern, "\n", sep = "")
-  cat("\nMetadata columns:\n")
-
-  # Summarize each metadata column
+  col_summary <- list()
   for (col in names(meta)) {
     if (col %in% c("file", "relpath")) next
     vals <- meta[[col]]
-    n_unique <- length(unique(vals[!is.na(vals)]))
-    n_na <- sum(is.na(vals))
-    cat("  ", col, ": ", n_unique, " unique",
-        if (n_na > 0) paste0(" (", n_na, " NA)") else "", "\n", sep = "")
+    col_summary[[col]] <- list(
+      n_unique = length(unique(vals[!is.na(vals)])),
+      n_na = sum(is.na(vals))
+    )
   }
 
-  # Assay map summary
-  if (length(object$assay_map)) {
+  structure(
+    list(
+      n_files = length(object$files),
+      root_dir = object$root_dir,
+      pattern = object$pattern,
+      columns = col_summary,
+      assay_map = object$assay_map
+    ),
+    class = "summary.image_catalog"
+  )
+}
+
+#' @rdname summary.image_catalog
+#' @param x A `summary.image_catalog` object.
+#' @method print summary.image_catalog
+#' @export
+print.summary.image_catalog <- function(x, ...) {
+  cat("Image Catalog Summary\n")
+  cat("=====================\n")
+  cat("Total files: ", x$n_files, "\n", sep = "")
+  if (!is.null(x$root_dir)) cat("Root directory: ", x$root_dir, "\n", sep = "")
+  if (!is.null(x$pattern)) cat("Discovery pattern: ", x$pattern, "\n", sep = "")
+  cat("\nMetadata columns:\n")
+
+  for (col in names(x$columns)) {
+    info <- x$columns[[col]]
+    cat("  ", col, ": ", info$n_unique, " unique",
+        if (info$n_na > 0) paste0(" (", info$n_na, " NA)") else "", "\n", sep = "")
+  }
+
+  if (length(x$assay_map)) {
     cat("\nAssay mappings:\n")
-    for (nm in names(object$assay_map)) {
-      spec <- object$assay_map[[nm]]
+    for (nm in names(x$assay_map)) {
+      spec <- x$assay_map[[nm]]
       if (is.character(spec)) {
         cat("  ", nm, ": pattern '", spec, "'\n", sep = "")
       } else if (is.list(spec)) {
@@ -135,7 +165,7 @@ summary.image_catalog <- function(object, ...) {
     }
   }
 
-  invisible(object)
+  invisible(x)
 }
 
 # -----------------------------------------------------------------------------
@@ -250,9 +280,9 @@ image_catalog <- function(root,
     }
   }
 
-  # Ensure absolute paths and sort
+  # Ensure absolute paths, exclude directories, and sort
   files <- normalizePath(files, winslash = "/", mustWork = FALSE)
-  files <- files[file.exists(files)]
+  files <- files[file.exists(files) & !dir.exists(files)]
   sort(files)
 }
 
@@ -489,7 +519,7 @@ join_meta <- function(catalog,
   )
 
   # Restore original row order
-  new_meta <- new_meta[match(orig_files, new_meta$file), ]
+  new_meta <- new_meta[match(orig_files, new_meta$file), , drop = FALSE]
   rownames(new_meta) <- NULL
 
   catalog$metadata <- new_meta
@@ -851,7 +881,7 @@ write_catalog <- function(catalog, file) {
     files = catalog$files
   )
 
-  jsonlite::write_json(data, file, auto_unbox = TRUE, pretty = TRUE)
+  jsonlite::write_json(data, file, auto_unbox = TRUE, pretty = TRUE, na = "null")
   invisible(file)
 }
 
@@ -889,15 +919,39 @@ read_catalog <- function(file) {
 
   data <- jsonlite::read_json(file, simplifyVector = TRUE)
 
-  # Reconstruct metadata data.frame
-  metadata <- as.data.frame(data$metadata, stringsAsFactors = FALSE)
+  files <- if (is.null(data$files) || !length(data$files)) {
+    character(0)
+  } else {
+    as.character(unlist(data$files, use.names = FALSE))
+  }
+
+  # Reconstruct metadata data.frame safely for 0-file, 1-file, or NA-containing catalogs
+  raw_meta <- data$metadata
+  n_files <- length(files)
+  if (is.null(raw_meta) || !length(raw_meta)) {
+    metadata <- data.frame(
+      file = files,
+      basename = basename(files),
+      relpath = files,
+      stringsAsFactors = FALSE
+    )
+  } else {
+    cols <- lapply(raw_meta, function(col) {
+      if (is.null(col)) return(rep(NA, n_files))
+      if (is.list(col)) {
+        col <- vapply(col, function(el) if (is.null(el)) NA_character_ else as.character(el)[1L], character(1))
+      }
+      if (length(col) == 0L) rep(NA, n_files) else col
+    })
+    metadata <- as.data.frame(cols, stringsAsFactors = FALSE)
+  }
 
   # Handle NULL assay_map
   assay_map <- data$assay_map
   if (is.null(assay_map)) assay_map <- list()
 
   new_image_catalog(
-    files = data$files,
+    files = files,
     metadata = metadata,
     root_dir = data$root_dir,
     pattern = data$pattern,
@@ -1078,7 +1132,7 @@ as_gds.image_catalog <- function(x, mask = NULL, ...) {
     stop(
       "Assay mappings overlap: file '", basename(x$files[overlap[1L]]),
       "' matches both 'beta' and another assay. Anchor the patterns ",
-      "(e.g. beta = \"^cope\", se = \"^varcope\").",
+      "(e.g. beta = \"^cope\", var = \"^varcope\").",
       call. = FALSE
     )
   }
@@ -1129,10 +1183,13 @@ as_gds.image_catalog <- function(x, mask = NULL, ...) {
   }
 
   # Build plan
+  dots <- list(...)
+  has_explicit_col_data <- "col_data" %in% names(dots) && !is.null(dots$col_data)
   plan <- gds(src, format = "nifti", mask = mask, ...)
 
-  # Attach col_data from catalog metadata if subject column exists
-  if (use_catalog_subjects) {
+  # Attach col_data from catalog metadata if subject column exists and caller
+  # did not already supply explicit col_data.
+  if (use_catalog_subjects && !has_explicit_col_data) {
     beta_meta <- x$metadata[assay_idx$beta, , drop = FALSE]
     subject_meta <- beta_meta
     rownames(subject_meta) <- as.character(subject_meta$subject)
