@@ -1,5 +1,5 @@
-skip_if_not_installed("fmridataset", minimum_version = "0.11.0.9000")
-skip_if_not_installed("multidesign", minimum_version = "0.1.0.9000")
+skip_if_not_installed("fmridataset", minimum_version = "0.12.0")
+skip_if_not_installed("multidesign", minimum_version = "0.2.0")
 
 .rectangular_frame_fixture <- function(instrument = FALSE) {
   subjects <- c("sub-02", "sub-01")

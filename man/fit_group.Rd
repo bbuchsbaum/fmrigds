@@ -50,8 +50,8 @@ frame kernels may use different input and model contracts.
 \examples{
 if (requireNamespace("fmridataset", quietly = TRUE) &&
     requireNamespace("multidesign", quietly = TRUE) &&
-    utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
-    utils::packageVersion("multidesign") >= "0.1.0.9000") {
+    utils::packageVersion("fmridataset") >= "0.12.0" &&
+    utils::packageVersion("multidesign") >= "0.2.0") {
   obs <- data.frame(
     .obs_id = paste0("o", 1:6),
     subject = rep(c("s1", "s2", "s3"), each = 2),

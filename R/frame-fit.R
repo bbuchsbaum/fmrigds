@@ -1,5 +1,5 @@
 .frame_dep_available <- function(package) {
-  minimum <- c(fmridataset = "0.11.0.9000", multidesign = "0.1.0.9000")
+  minimum <- c(fmridataset = "0.12.0", multidesign = "0.2.0")
   requireNamespace(package, quietly = TRUE) &&
     utils::packageVersion(package) >= minimum[[package]]
 }
@@ -395,8 +395,8 @@
 #' @examples
 #' if (requireNamespace("fmridataset", quietly = TRUE) &&
 #'     requireNamespace("multidesign", quietly = TRUE) &&
-#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
-#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'     utils::packageVersion("fmridataset") >= "0.12.0" &&
+#'     utils::packageVersion("multidesign") >= "0.2.0") {
 #'   obs <- data.frame(
 #'     .obs_id = paste0("o", 1:6),
 #'     subject = rep(c("s1", "s2", "s3"), each = 2),
@@ -544,8 +544,8 @@ group_plan <- function(
 #' @examples
 #' if (requireNamespace("fmridataset", quietly = TRUE) &&
 #'     requireNamespace("multidesign", quietly = TRUE) &&
-#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
-#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'     utils::packageVersion("fmridataset") >= "0.12.0" &&
+#'     utils::packageVersion("multidesign") >= "0.2.0") {
 #'   sp <- fmridataset::parcel_space(c("p1", "p2"))
 #'   ax <- fmridataset::feature_axis(data.frame(.feature_id = c("p1", "p2")), space = sp)
 #'   rf <- result_frame(
@@ -816,8 +816,8 @@ explain.fmri_group_plan <- function(x, ...) {
 #' @examples
 #' if (requireNamespace("fmridataset", quietly = TRUE) &&
 #'     requireNamespace("multidesign", quietly = TRUE) &&
-#'     utils::packageVersion("fmridataset") >= "0.11.0.9000" &&
-#'     utils::packageVersion("multidesign") >= "0.1.0.9000") {
+#'     utils::packageVersion("fmridataset") >= "0.12.0" &&
+#'     utils::packageVersion("multidesign") >= "0.2.0") {
 #'   obs <- data.frame(
 #'     .obs_id = paste0("o", 1:6),
 #'     subject = rep(c("s1", "s2", "s3"), each = 2),
