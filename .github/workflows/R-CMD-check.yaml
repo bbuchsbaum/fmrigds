@@ -5,14 +5,31 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   R-CMD-check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { os: ubuntu-latest, r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'true' }
+          - { os: ubuntu-latest, r: 'devel',   extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
+          - { os: windows-latest, r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
+          - { os: macos-latest,  r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      NOT_CRAN: ${{ matrix.config.not-cran }}
+      _R_CHECK_FORCE_SUGGESTS_: false
     steps:
       - uses: actions/checkout@v4
       - uses: r-lib/actions/setup-r@v2
         with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -28,9 +45,36 @@ jobs:
             github::bbuchsbaum/neurotabs
             github::bbuchsbaum/neurothresh
           needs: check
+      - name: Install modern HTML Tidy (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tidy
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: 'c("--no-manual")'
+          args: ${{ matrix.config.extra-args }}
+
+  depends-only-check:
+    runs-on: ubuntu-latest
+    name: ubuntu-latest (depends-only)
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      _R_CHECK_DEPENDS_ONLY_: true
+      _R_CHECK_FORCE_SUGGESTS_: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: 'c("Depends", "Imports", "LinkingTo")'
+          extra-packages: |
+            any::rcmdcheck
+            any::knitr
+            any::rmarkdown
+            any::testthat
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--as-cran", "--no-manual")'
 
   mixed-model-parity:
     runs-on: ubuntu-latest
