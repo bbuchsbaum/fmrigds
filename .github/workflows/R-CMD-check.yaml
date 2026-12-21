@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - { os: ubuntu-latest, r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'true' }
-          - { os: ubuntu-latest, r: 'devel',   extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
-          - { os: windows-latest, r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
-          - { os: macos-latest,  r: 'release', extra-args: 'c("--as-cran", "--no-manual")', not-cran: 'false' }
+          - { os: ubuntu-latest,  r: 'release', not-cran: 'true' }
+          - { os: ubuntu-latest,  r: 'devel',   not-cran: 'false' }
+          - { os: windows-latest, r: 'release', not-cran: 'false' }
+          - { os: macos-latest,   r: 'release', not-cran: 'false' }
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
@@ -29,28 +29,62 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.config.r }}
-          http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          # Keep development sources out of the CRAN DESCRIPTION.
-          extra-packages: |
-            any::rcmdcheck
-            any::testthat
-            any::RNifti
-            any::data.table
-            github::bbuchsbaum/fmridataset
-            github::bbuchsbaum/fmristore
-            github::bbuchsbaum/multidesign
-            github::bbuchsbaum/neurotabs
-            github::bbuchsbaum/neurothresh
-          needs: check
       - name: Install modern HTML Tidy (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tidy
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: 'c("Depends", "Imports", "LinkingTo")'
+          extra-packages: |
+            any::rcmdcheck
+            any::testthat
+            any::knitr
+            any::rmarkdown
+            any::RNifti
+            any::lme4
+            any::ggplot2
+            any::metafor
+            any::neuroim2
+            any::ps
+            any::ragg
+            any::systemfonts
+            any::pkgload
+            any::remotes
+            any::chk
+            any::dplyr
+            any::tidyr
+            any::purrr
+            any::tidyselect
+            any::magrittr
+            any::crayon
+            any::deflist
+            any::multivarious
+            any::fs
+            any::rlang
+            any::stringi
+            any::tibble
+            any::uuid
+            any::yaml
+      - name: Install R-universe / GitHub optional dependencies
+        shell: Rscript {0}
+        run: |
+          repos <- c("https://bbuchsbaum.r-universe.dev", getOption("repos"))
+          install.packages(c("fmristore", "neurothresh"), repos = repos)
+          # Use R-universe when already updated to clean release versions; otherwise install GitHub HEAD
+          ap <- tryCatch(available.packages(repos = "https://bbuchsbaum.r-universe.dev"), error = function(e) matrix(character(), 0, 2))
+          want <- c(fmridataset = "0.12.0", multidesign = "0.2.0", neurotabs = "0.1.0")
+          for (pkg in names(want)) {
+            ver <- if (pkg %in% rownames(ap)) ap[pkg, "Version"] else NA_character_
+            if (!is.na(ver) && utils::compareVersion(ver, want[[pkg]]) >= 0L) {
+              install.packages(pkg, repos = repos)
+            } else {
+              remotes::install_github(paste0("bbuchsbaum/", pkg), dependencies = FALSE, upgrade = "never")
+            }
+          }
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: ${{ matrix.config.extra-args }}
+          args: 'c("--as-cran", "--no-manual")'
 
   depends-only-check:
     runs-on: ubuntu-latest
@@ -64,6 +98,8 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
+      - name: Install modern HTML Tidy (Ubuntu)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tidy
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: 'c("Depends", "Imports", "LinkingTo")'
@@ -74,7 +110,8 @@ jobs:
             any::testthat
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: 'c("--as-cran", "--no-manual")'
+          args: 'c("--as-cran", "--no-manual", "--no-build-vignettes")'
+          build_args: 'c("--no-manual")'
 
   mixed-model-parity:
     runs-on: ubuntu-latest
@@ -85,17 +122,12 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          # Keep development sources out of the CRAN DESCRIPTION.
+          dependencies: 'c("Depends", "Imports", "LinkingTo")'
           extra-packages: |
             any::lme4
             any::testthat
             any::pkgload
             local::.
-            github::bbuchsbaum/fmridataset
-            github::bbuchsbaum/fmristore
-            github::bbuchsbaum/multidesign
-            github::bbuchsbaum/neurotabs
-            github::bbuchsbaum/neurothresh
       - name: Run restricted LMM parity and invariance tests
         run: |
           testthat::test_local(".", filter = "lmm-ri|lmm-ri-slope1")
