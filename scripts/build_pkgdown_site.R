@@ -6,14 +6,14 @@ suppressPackageStartupMessages({
 
 pkg <- "."
 expected_site_default <-
-  'document.body.classList.add("preset-interaction")'
+  'document.body.classList.add("preset-homage")'
 site_script <- paste(
   readLines(file.path(pkg, "pkgdown", "extra.js"), warn = FALSE),
   collapse = "\n"
 )
 if (!grepl(expected_site_default, site_script, fixed = TRUE)) {
   stop(
-    "pkgdown/extra.js does not activate the interaction preset by default.",
+    "pkgdown/extra.js does not activate the homage preset by default.",
     call. = FALSE
   )
 }
@@ -30,7 +30,7 @@ pkgdown:::build_articles_index(article_section)
 
 article_names <- article_section$vignettes$name[article_section$vignettes$type == "rmd"]
 expected_theme_classes <-
-  'document.body.classList.add("palette-red","preset-interaction")'
+  'document.body.classList.add("palette-red","preset-homage")'
 
 for (name in article_names) {
   pkgdown:::build_article(
@@ -47,7 +47,7 @@ for (name in article_names) {
   if (!grepl(expected_theme_classes, article_html, fixed = TRUE)) {
     stop(
       "Article '", name,
-      "' did not activate the expected red interaction Albers theme.",
+      "' did not activate the expected red homage Albers theme.",
       call. = FALSE
     )
   }

@@ -9,7 +9,7 @@ output:
       in_header: albers-header.html
 params:
   family: red
-  preset: interaction
+  preset: homage
 resource_files:
 - albers.css
 - albers.js
