@@ -1,14 +1,7 @@
 /* ---------- Albersdown: Bauhaus geometric system ---------- */
 
-/* fmrigds vignettes use the Interaction preset (Hanken Grotesk, Space Grotesk,
-   JetBrains Mono). Faces used only by other presets fall back to system fonts
-   to keep the installed vignettes small.
-   Bundled, latin-subset, variable-weight web fonts (OFL; see inst/fonts/LICENSE).
-   Referenced by relative path so html_vignette self-contained builds embed them
-   and the pkgdown site serves them locally — no third-party network requests. */
-@font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/space-grotesk.woff2") format("woff2"); }
-@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("fonts/hanken-grotesk.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("fonts/jetbrains-mono.woff2") format("woff2"); }
+/* Uses local system font stacks so offline and CRAN vignettes stay compact
+   with no third-party network requests or bundled font binaries. */
 
 :root {
   /* Default direction = Homage (warm). `.preset-interaction` overrides to cool. */

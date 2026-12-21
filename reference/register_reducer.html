@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmrigds</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9002</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -53,7 +53,8 @@
 <span>  extra_inputs <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  optional_provides <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  uses_space <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  allow_unknown_options <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  allow_unknown_options <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  subject_options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/integer.html" class="external-link">integer</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -133,6 +134,14 @@ as <code>opts$space</code>, unless the caller supplied one.</p></dd>
 <dd><p>Logical; whether this reducer explicitly accepts
 option names beyond <code>options_schema</code>. Use only for
 custom reducers that intentionally interpret an open-ended option list.</p></dd>
+
+
+<dt id="arg-subject-options">subject_options<a class="anchor" aria-label="anchor" href="#arg-subject-options"></a></dt>
+<dd><p>Named integer vector identifying the subject dimension
+of positional options, for example <code>c(w = 1L, signs = 2L)</code> for a weight
+vector and a matrix with subjects in columns. Use zero for an invariant
+option. When subject order changes, undeclared options with an extent
+matching the subject count are ambiguous and cause an error.</p></dd>
 
 </dl></div>
     <div class="section level2">

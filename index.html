@@ -11,8 +11,8 @@
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><link href="extra.css" rel="stylesheet">
 <script src="extra.js"></script><meta property="og:title" content="Lazy, Format-Agnostic Group Analysis for fMRI">
-<meta name="description" content="Group-level analysis of first-level functional magnetic resonance imaging (fMRI) statistics organised as sample by subject by contrast Group Data Sets (GDS). Analyses are written as lazy plans and executed in bounded feature blocks, with fixed- and random-effects meta-analysis, ordinary least squares, linear mixed models, permutation tests and multiple-comparison correction. Reads tabular, NIfTI and HDF5 inputs (including fmristore layouts), supports space-aware masking and mapping between voxel, parcel and label spaces, tracks provenance and exports results reproducibly. Integration with observation-by-feature fmridataset frames is available when that optional package is installed.">
-<meta property="og:description" content="Group-level analysis of first-level functional magnetic resonance imaging (fMRI) statistics organised as sample by subject by contrast Group Data Sets (GDS). Analyses are written as lazy plans and executed in bounded feature blocks, with fixed- and random-effects meta-analysis, ordinary least squares, linear mixed models, permutation tests and multiple-comparison correction. Reads tabular, NIfTI and HDF5 inputs (including fmristore layouts), supports space-aware masking and mapping between voxel, parcel and label spaces, tracks provenance and exports results reproducibly. Integration with observation-by-feature fmridataset frames is available when that optional package is installed.">
+<meta name="description" content="Group-level analysis of first-level functional magnetic resonance imaging (fMRI) statistics organised as sample by subject by contrast Group Data Sets (GDS). Analyses are written as lazy plans and executed in bounded feature blocks where supported by the source adapter, with fixed- and random-effects meta-analysis, ordinary least squares, linear mixed models, permutation tests and multiple-comparison correction. Reads tabular, NIfTI and HDF5 inputs (including fmristore layouts), supports space-aware masking and mapping between voxel, parcel and label spaces, tracks provenance and exports reproducible results. Integration with observation-by-feature fmridataset frames is available when that optional package is installed.">
+<meta property="og:description" content="Group-level analysis of first-level functional magnetic resonance imaging (fMRI) statistics organised as sample by subject by contrast Group Data Sets (GDS). Analyses are written as lazy plans and executed in bounded feature blocks where supported by the source adapter, with fixed- and random-effects meta-analysis, ordinary least squares, linear mixed models, permutation tests and multiple-comparison correction. Reads tabular, NIfTI and HDF5 inputs (including fmristore layouts), supports space-aware masking and mapping between voxel, parcel and label spaces, tracks provenance and exports reproducible results. Integration with observation-by-feature fmridataset frames is available when that optional package is installed.">
 <link href="albers.css" rel="stylesheet">
 <script>window.albersdownDefaults = window.albersdownDefaults || { family: "red", preset: "homage", style: "minimal" };</script><script src="albers.js"></script>
 </head>
@@ -24,7 +24,7 @@
 
     <a class="navbar-brand me-2" href="index.html">fmrigds</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9002</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -398,7 +398,12 @@
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"bbuchsbaum/fmrigds"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Optional packages for specific workflows</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"arrow"</span>, <span class="st">"neuroim2"</span>, <span class="st">"neurotabs"</span>, <span class="st">"neurothresh"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"arrow"</span>, <span class="st">"neuroim2"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"fmridataset"</span>, <span class="st">"fmristore"</span><span class="op">)</span>,</span>
+<span>                 repos <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"https://bbuchsbaum.r-universe.dev"</span>, <span class="st">"https://cloud.r-project.org"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co"># Frame models, NFTab inputs and optional spatial comparisons, respectively</span></span>
+<span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"bbuchsbaum/multidesign"</span>, <span class="st">"bbuchsbaum/neurotabs"</span>,</span>
+<span>                          <span class="st">"bbuchsbaum/neurothresh"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="development">Development<a class="anchor" aria-label="anchor" href="#development"></a>
@@ -426,7 +431,7 @@
 <li>
 <a href="vignettes/fmristore-ingestion.Rmd">fmristore HDF5 ingestion</a> — reading fmristore HDF5 files</li>
 <li>
-<a href="notes/TECHNICAL_SPECIFICATION.html">Technical details</a> — full design specification</li>
+<a href="https://github.com/bbuchsbaum/fmrigds/blob/main/notes/TECHNICAL_SPECIFICATION.md" class="external-link">Technical details</a> — full design specification</li>
 <li>
 <strong>Function reference:</strong> <code><a href="reference/gds.html">?gds</a></code>, <code><a href="reference/compute.html">?compute</a></code>, <code><a href="reference/reduce.html">?reduce</a></code>, <code><a href="reference/align.html">?align</a></code>, <code><a href="reference/mask.html">?mask</a></code>, and <code><a href="reference/map_to.html">?map_to</a></code>
 </li>
@@ -495,7 +500,7 @@ R package. https://github.com/bbuchsbaum/fmrigds</code></pre>
 <div class="developers">
 <h2 data-toc-skip>Developers</h2>
 <ul class="list-unstyled">
-<li>Brad Buchsbaum <br><small class="roles"> Author, maintainer </small>   </li>
+<li>Brad Buchsbaum <br><small class="roles"> Author, maintainer, copyright holder </small>   </li>
 </ul>
 </div>
 

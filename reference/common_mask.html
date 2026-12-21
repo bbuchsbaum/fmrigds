@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmrigds</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9002</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -61,7 +61,9 @@
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A list with integer indices <code>idx1</code> and <code>idx2</code> for subsetting each</p>
+    <p>A list with integer indices <code>idx1</code> and <code>idx2</code> for subsetting each.
+For a union, missing voxels have <code>NA</code> indices and are filled with <code>NA</code>
+by <code><a href="apply_common_mask.html">apply_common_mask()</a></code>. Both grids must share a voxel-to-world affine.</p>
     </div>
 
     <div class="section level2">
