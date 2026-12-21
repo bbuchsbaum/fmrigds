@@ -9,13 +9,13 @@ Authors@R: c(
     )
 Description: Group-level analysis of first-level functional magnetic
     resonance imaging (fMRI) statistics organised as sample by subject by
-    contrast Group Data Sets (GDS). Analyses are written as lazy plans and
+    contrast Group Data Sets ('GDS'). Analyses are written as lazy plans and
     executed in bounded feature blocks where supported by the source adapter,
     with fixed- and random-effects meta-analysis, ordinary least squares,
     linear mixed models, permutation tests and multiple-comparison correction. Reads tabular, 'NIfTI' and
     'HDF5' inputs (including 'fmristore' layouts), supports space-aware
     masking and mapping between voxel, parcel and label spaces, tracks
-    provenance and exports results reproducibly. Integration with
+    provenance and exports reproducible results. Integration with
     observation-by-feature 'fmridataset' frames is available when that
     optional package is installed.
 License: MIT + file LICENSE

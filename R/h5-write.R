@@ -11,7 +11,7 @@ write_gds_h5 <- function(gds,
   .h5_assert_writable_space(gds$space)
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
   h5 <- hdf5r::H5File$new(file, mode = "w")
-  on.exit(h5$close(), add = TRUE, after = FALSE)
+  on.exit(h5$close_all(), add = TRUE, after = FALSE)
 
   g <- h5$create_group("gds")
   on.exit(g$close(), add = TRUE, after = FALSE)

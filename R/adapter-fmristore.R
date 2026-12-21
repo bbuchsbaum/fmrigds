@@ -46,7 +46,7 @@ register_fmristore_adapter <- function() {
   if (!.is_h5_file(p)) return(FALSE)
   if (!requireNamespace("hdf5r", quietly = TRUE)) return(FALSE)
   h5 <- hdf5r::H5File$new(p, mode = "r")
-  on.exit(h5$close(), add = TRUE)
+  on.exit(h5$close_all(), add = TRUE)
 
   # Path B: native /gds
   .exists <- function(h, p) tryCatch({ obj <- h$open(p); obj$close(); TRUE }, error = function(e) FALSE)
@@ -534,7 +534,7 @@ register_fmristore_adapter <- function() {
         h5s <- if (opened_extra) hdf5r::H5File$new(handle$paths[[s]], mode = "r") else h5
         mat <- tryCatch(
           read_subject_matrix(h5s, if (has_scans) subjects[[s]] else NULL, assay = assay_name),
-          finally = if (opened_extra) h5s$close()
+          finally = if (opened_extra) h5s$close_all()
         )
         if (is.null(mat)) {
           # No dataset for this assay; leave NA
@@ -657,7 +657,7 @@ register_fmristore_adapter <- function() {
           if (!is.null(vec)) out[[assay_name]][, si, ki] <- vec
         }
       }
-    }, finally = if (opened_extra) h5s$close())
+    }, finally = if (opened_extra) h5s$close_all())
   }
   out
 }

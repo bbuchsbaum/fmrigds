@@ -21,7 +21,7 @@ test_that("compute sink = 'h5' writes a gds store", {
   expect_equal(assay(res2, "beta"), assay(res, "beta"))
 
   h5 <- hdf5r::H5File$new(tmp_out, mode = "r")
-  on.exit(h5$close(), add = TRUE)
+  on.exit(h5$close_all(), add = TRUE, after = FALSE)
   log_ds <- h5$open("/gds/provenance/log")
   on.exit(log_ds$close(), add = TRUE)
   log_entries <- log_ds$read()

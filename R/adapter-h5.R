@@ -24,7 +24,7 @@ register_h5_adapter <- function() {
   if (!ext %in% c("h5", "hdf5")) return(FALSE)
   if (!requireNamespace("hdf5r", quietly = TRUE)) return(FALSE)
   h5 <- hdf5r::H5File$new(source, mode = "r")
-  on.exit(h5$close())
+  on.exit(h5$close_all())
   if (h5$exists("/gds")) return(1.0)
   FALSE
 }
@@ -201,7 +201,7 @@ register_h5_adapter <- function() {
 }
 
 .h5_close <- function(handle) {
-  handle$file$close()
+  handle$file$close_all()
   invisible(NULL)
 }
 

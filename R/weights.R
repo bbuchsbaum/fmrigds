@@ -36,8 +36,8 @@ attach_weight <- function(g, name, array) {
 #' @param g A realised GDS containing the weight assay
 #' @param name Assay name to use as custom weights
 #'
-#' @return A list(list) suitable to splice into reduce():
-#'   list(weights = "custom", options = list(custom_weights = <array>))
+#' @return A list suitable to splice into [reduce()]:
+#'   `list(weights = "custom", options = list(custom_weights = array))`
 #' @export
 #' @examples
 #' # opts <- use_weight(g2, "w_custom")

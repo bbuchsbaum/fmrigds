@@ -30,17 +30,24 @@ jobs:
         with:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
+          extra-repositories: https://bbuchsbaum.r-universe.dev
       - name: Install modern HTML Tidy (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tidy
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          dependencies: 'c("Depends", "Imports", "LinkingTo")'
-          extra-packages: |
+          packages: |
             any::rcmdcheck
             any::testthat
             any::knitr
             any::rmarkdown
+            any::Matrix
+            any::Rcpp
+            any::RcppArmadillo
+            any::digest
+            any::jsonlite
+            any::data.table
+            any::hdf5r
             any::RNifti
             any::lme4
             any::ggplot2
@@ -71,7 +78,6 @@ jobs:
         run: |
           repos <- c("https://bbuchsbaum.r-universe.dev", getOption("repos"))
           install.packages(c("fmristore", "neurothresh"), repos = repos)
-          # Use R-universe when already updated to clean release versions; otherwise install GitHub HEAD
           ap <- tryCatch(available.packages(repos = "https://bbuchsbaum.r-universe.dev"), error = function(e) matrix(character(), 0, 2))
           want <- c(fmridataset = "0.12.0", multidesign = "0.2.0", neurotabs = "0.1.0")
           for (pkg in names(want)) {
@@ -102,12 +108,18 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tidy
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          dependencies: 'c("Depends", "Imports", "LinkingTo")'
-          extra-packages: |
+          packages: |
             any::rcmdcheck
             any::knitr
             any::rmarkdown
             any::testthat
+            any::Matrix
+            any::Rcpp
+            any::RcppArmadillo
+            any::digest
+            any::jsonlite
+            any::data.table
+            any::hdf5r
       - uses: r-lib/actions/check-r-package@v2
         with:
           args: 'c("--as-cran", "--no-manual", "--no-build-vignettes")'
@@ -122,12 +134,17 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          dependencies: 'c("Depends", "Imports", "LinkingTo")'
-          extra-packages: |
+          packages: |
+            any::Matrix
+            any::Rcpp
+            any::RcppArmadillo
+            any::digest
+            any::jsonlite
+            any::data.table
+            any::hdf5r
             any::lme4
             any::testthat
             any::pkgload
-            local::.
       - name: Run restricted LMM parity and invariance tests
         run: |
           testthat::test_local(".", filter = "lmm-ri|lmm-ri-slope1")
