@@ -27,12 +27,18 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE
 )
+options(width = 72)
 
 library(fmrigds)
 
@@ -56,10 +62,51 @@ cli_json <- function(...) {
   jsonlite::fromJSON(cli_text(...))
 }
 
+# Display helpers: show files in the scratch directory by their base
+# names, quote only arguments that need it, and wrap long lines. The
+# arguments passed to the CLI are unchanged.
+work_dir <- tempfile("fmrigds-cli-")
+dir.create(work_dir)
+show_paths <- function(x) {
+  for (d in unique(c(work_dir, normalizePath(work_dir)))) {
+    x <- gsub(paste0(d, "/"), "", x, fixed = TRUE)
+  }
+  x
+}
+show_wrap <- function(lines, width = 72, prefix = "    ") {
+  unlist(lapply(lines, function(l) {
+    if (nchar(l) <= width) return(l)
+    indent <- sub("^( *).*$", "\\1", l)
+    strwrap(l, width = width, initial = indent,
+            prefix = paste0(indent, prefix))
+  }))
+}
+
 cli_show <- function(...) {
   args <- as.character(unlist(list(...), use.names = FALSE))
-  cat("$ fmrigds ", paste(shQuote(args), collapse = " "), "\n", sep = "")
-  cat(cli_run(args), "\n", sep = "")
+  shown <- show_paths(args)
+  quoted <- ifelse(grepl("^[A-Za-z0-9_.,:=/+-]+$", shown), shown,
+                   shQuote(shown))
+  # Pack whole arguments into lines; an option and its value stay together.
+  tokens <- c("$ fmrigds", quoted[1])
+  rest <- quoted[-1]
+  while (length(rest)) {
+    take <- if (length(rest) > 1 && !startsWith(rest[2], "--")) 2 else 1
+    tokens <- c(tokens, paste(rest[seq_len(take)], collapse = " "))
+    rest <- rest[-seq_len(take)]
+  }
+  cmd <- tokens[1]
+  for (tok in tokens[-1]) {
+    last <- cmd[length(cmd)]
+    if (nchar(last) + nchar(tok) + 3 <= 70) {
+      cmd[length(cmd)] <- paste(last, tok)
+    } else {
+      cmd[length(cmd)] <- paste(last, "\\")
+      cmd <- c(cmd, paste0("    ", tok))
+    }
+  }
+  out <- strsplit(show_paths(cli_run(args)), "\n", fixed = TRUE)[[1]]
+  cat(cmd, show_wrap(out), sep = "\n")
   invisible(NULL)
 }
 
@@ -78,7 +125,7 @@ node_table <- function(nodes) {
   )
 }
 
-stats_path <- tempfile(fileext = ".csv")
+stats_path <- file.path(work_dir, "group.csv")
 writeLines(c(
   "sample,subject,contrast,time,beta,var",
   "ROI_1,sub-01,baseline,0,0.50,0.04",
@@ -99,7 +146,7 @@ writeLines(c(
   "ROI_2,sub-04,task,1,1.18,0.02"
 ), stats_path)
 
-cov_path <- tempfile(fileext = ".csv")
+cov_path <- file.path(work_dir, "covariates.csv")
 writeLines(c(
   "subject,age,group",
   "sub-01,29,control",
@@ -108,8 +155,8 @@ writeLines(c(
   "sub-04,41,patient"
 ), cov_path)
 
-quick_out <- tempfile(fileext = ".csv")
-plan_path <- tempfile(fileext = ".json")
+quick_out <- file.path(work_dir, "results.csv")
+plan_path <- file.path(work_dir, "plan.json")
 ```
 
 ```{r albers-classes, echo=FALSE, results='asis'}
@@ -171,12 +218,19 @@ cli_show(
 )
 ```
 
+In the displayed commands and output, long lines are wrapped to fit the page;
+the CLI itself receives and prints them unbroken.
+
+The output file has one row per ROI, with the group estimate, its standard
+error, the test statistic and the heterogeneity summaries among its columns.
+A few of them:
+
 ```{r cli-quick-win-output}
-head(read.csv(quick_out, stringsAsFactors = FALSE))
+quick_df <- read.csv(quick_out, stringsAsFactors = FALSE)
+quick_df[c("sample", "beta_g", "se_g", "z_g", "p_g", "I2")]
 ```
 
 ```{r cli-quick-win-check, include = FALSE}
-quick_df <- read.csv(quick_out, stringsAsFactors = FALSE)
 stopifnot(file.exists(quick_out))
 stopifnot(nrow(quick_df) == 2L)
 stopifnot(all(c("sample", "subject", "contrast", "beta", "var") %in% names(quick_df)))
@@ -336,19 +390,22 @@ which reducers and post-hoc methods are available in the current installation.
 
 ```{r cli-list}
 reducers <- cli_json("list", "reducers", "--json")
+first3 <- function(x) paste(head(x, 3), collapse = ", ")
 
 head(
   data.frame(
     name = reducers$name,
-    requires = vapply(reducers$requires, paste, collapse = ", ", character(1)),
-    provides = vapply(reducers$provides, paste, collapse = ", ", character(1)),
+    requires = vapply(reducers$requires, paste, "", collapse = ", "),
+    n_provides = lengths(reducers$provides),
+    first_provides = vapply(reducers$provides, first3, ""),
     stringsAsFactors = FALSE
   ),
   6
 )
 ```
 
-If you are scripting around the CLI, this registry view is a good way to make
+`n_provides` counts the assays each reducer writes; the first three are
+shown. If you are scripting around the CLI, this registry view is a good way to make
 your wrapper validate method names before a larger run.
 
 ## Where should you go next?

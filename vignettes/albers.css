@@ -992,7 +992,7 @@ tbody tr:hover {
 
 caption {
   caption-side: bottom;
-  color: var(--muted);
+  color: #5b6472;
   padding-top: 0.7rem;
   font-size: 0.94em;
 }
@@ -1380,9 +1380,10 @@ body.preset-midnight .html-widget {
   table {
     display: block;
     overflow-x: auto;
-    white-space: nowrap;
     -webkit-overflow-scrolling: touch;
   }
+  /* Numbers stay on one line; prose cells wrap instead of forcing a wide scroll. */
+  td, th { white-space: normal; min-width: 6ch; }
 }
 
 @media (max-width: 520px) {
@@ -1505,3 +1506,24 @@ body.preset-midnight .html-widget {
     text-decoration: none;
   }
 }
+
+/* -- Vignette figures, captions, tables and output (fmrigds) -------------- */
+img { max-width: 100%; height: auto; }
+.float, div.figure {
+  margin-block: 1.4rem 2rem;
+}
+.float img, div.figure img { display: block; margin-inline: auto; }
+.figcaption, div.figure p.caption {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: #5b6472; /* 5.98:1 on white; var(--muted) was 3.77:1 */
+  max-width: 62ch;
+}
+table { display: block; width: max-content; max-width: 100%; overflow-x: auto; margin-block: 1rem 1.5rem; }
+:not(pre) > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Chunk output (#>) is highlighted as a comment: keep it upright and legible. */
+pre code .co, .sourceCode .co { font-style: normal; color: #a9b2c0; }
+
+/* Code in table headers keeps its case (thead th is uppercased above). */
+thead th code { text-transform: none; }

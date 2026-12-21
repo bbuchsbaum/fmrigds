@@ -27,14 +27,22 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
   if (requireNamespace("systemfonts", quietly = TRUE)) try(albersdown::albers_register_fonts(), silent = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) try(ggplot2::theme_set(albersdown::theme_albers(family = params$family, preset = params$preset)), silent = TRUE)
 }
+if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
+has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
+if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
+# ggplot2 also exports derive(); exclude it so the fmrigds verb stays visible
+if (has_ggplot) library(ggplot2, exclude = "derive")
 knitr::opts_chunk$set(
   collapse = TRUE,
+  fig.retina = 2,
+  out.width = "100%",
   comment = "#>",
   message = FALSE,
   warning = FALSE,
   fig.width = 6,
   fig.height = 4
 )
+options(width = 72)
 library(fmrigds)
 set.seed(1)
 ```
@@ -69,8 +77,8 @@ fmrigds, including how to chain operations on realized GDS objects.
 ## Sample data
 
 We'll use a small dataset with 6 ROIs, 4 subjects, and 1 contrast. ROIs 1--3
-represent a "frontal" region with a genuine effect; ROIs 4--6 represent an
-"occipital" region with little activation.
+represent a "frontal" region with a large effect (true mean 2); ROIs 4--6
+represent an "occipital" region with a small effect (true mean 0.1).
 
 ```{r sample-data, include = FALSE}
 # Build a small CSV with known signal structure
@@ -95,22 +103,80 @@ g0 <- compute(gds(tmp))
 explain(g0)
 ```
 
-```{r data-overview, echo = FALSE, fig.cap = "Per-subject betas for 6 ROIs. ROIs 1--3 (frontal) have a true effect around 2; ROIs 4--6 (occipital) are near zero.", fig.height = 3.5}
+
+```{r beta-summary, include = FALSE}
+# Values used by the data figure, its caption and the prose below
 mat <- assay(g0, "beta")[, , 1]
-cols <- rep(c("#5B8DBE", "#D4694A"), each = 3)
-oldpar <- par(mar = c(5, 4, 3, 1))
-on.exit(par(oldpar), add = TRUE)
-matplot(t(mat), type = "b", pch = 19, lty = 1, col = cols,
-        xlab = "Subject", ylab = "Beta",
-        main = "Effect estimates by ROI", xaxt = "n")
-axis(1, at = 1:4, labels = paste0("s", 1:4))
-legend("topright", legend = c("Frontal (ROI 1-3)", "Occipital (ROI 4-6)"),
-       col = c("#5B8DBE", "#D4694A"), pch = 19, lty = 1, bty = "n", cex = 0.85)
+roi_names <- rownames(mat)
+if (is.null(roi_names)) roi_names <- paste0("ROI_", seq_len(nrow(mat)))
+roi_region <- rep(c("Frontal", "Occipital"), each = 3)
+beta_df <- data.frame(
+  roi = factor(rep(roi_names, times = ncol(mat)), levels = rev(roi_names)),
+  region = rep(roi_region, times = ncol(mat)),
+  beta = as.vector(mat)
+)
+roi_mean <- rowMeans(mat)
+mean_df <- data.frame(roi = factor(roi_names, levels = rev(roi_names)),
+                      region = roi_region, mean = roi_mean)
+f2 <- function(x) formatC(x, format = "f", digits = 2)
+fr_rng <- range(mat[1:3, ])
+oc_rng <- range(mat[4:6, ])
+oc_mean <- mean(mat[4:6, ])
+# Guards for the claims made in the caption and prose
+stopifnot(
+  all(abs(roi_mean[1:3] - 2) < 0.2),    # "frontal betas cluster around 2"
+  oc_mean > 0, oc_mean < 0.3,           # "small positive mean"
+  roi_mean[6] < 0, roi_mean[6] > -0.05, # ROI_6 observed mean about -0.01
+  all(mat[4:6, ] < 1)                   # occipital "much lower"
+)
+cap_data <- sprintf(paste0(
+  "Frontal betas cluster around 2 (%s to %s); occipital betas scatter ",
+  "between %s and %s around a small positive mean (%s). Each dot is one ",
+  "subject; the vertical bar marks the ROI mean."),
+  f2(fr_rng[1]), f2(fr_rng[2]), f2(oc_rng[1]), f2(oc_rng[2]), f2(oc_mean))
+alt_data <- sprintf(paste0(
+  "Strip plot of beta (x axis) for each ROI (rows), four dots per row, one ",
+  "per subject, with a vertical bar at the ROI mean. Top panel, frontal ",
+  "ROI_1 to ROI_3 in red: betas from %s to %s, means %s, %s and %s. Bottom ",
+  "panel, occipital ROI_4 to ROI_6 in blue: betas from %s to %s, means %s, ",
+  "%s and %s, near a grey reference line at zero."),
+  f2(fr_rng[1]), f2(fr_rng[2]), f2(roi_mean[1]), f2(roi_mean[2]),
+  f2(roi_mean[3]), f2(oc_rng[1]), f2(oc_rng[2]), f2(roi_mean[4]),
+  f2(roi_mean[5]), f2(roi_mean[6]))
 ```
 
-The frontal ROIs cluster around 2 while the occipital ROIs hover near zero,
-just as we designed. A group model should find the frontal effect significant
-and the occipital effect not.
+```{r data-overview, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 3.4, fig.cap = cap_data, fig.alt = alt_data}
+region_cols <- c(Frontal = "#AE1703", Occipital = "#1F4E79")
+# Mean labels sit in a column just right of the largest beta; the axis
+# limits are derived from the data so no dot or label can fall outside.
+lab_x <- max(mat) + 0.2
+x_lim <- c(min(mat, 0) - 0.1, lab_x + 0.62)
+x_brk <- seq(ceiling(x_lim[1] * 2) / 2, floor(max(mat) * 2) / 2, by = 0.5)
+stopifnot(lab_x > max(mat), x_lim[1] < min(mat))
+ggplot(beta_df, aes(beta, roi, colour = region)) +
+  geom_vline(xintercept = 0, colour = "grey55", linewidth = 0.4) +
+  geom_point(data = mean_df, aes(x = mean), shape = "|", size = 7) +
+  geom_point(size = 2.3, alpha = 0.8) +
+  geom_text(data = mean_df, aes(x = lab_x, label = paste("mean", f2(mean))),
+            hjust = 0, size = 3.8) +
+  facet_grid(region ~ ., scales = "free_y", space = "free_y",
+             switch = "y") +
+  scale_colour_manual(values = region_cols, guide = "none") +
+  scale_x_continuous(breaks = x_brk, limits = x_lim) +
+  labs(x = "Beta (contrast c1)", y = NULL) +
+  theme(strip.background = element_blank(),
+        strip.placement = "outside",
+        strip.text.y.left = element_text(angle = 0, hjust = 1, vjust = 1,
+                                         face = "bold"),
+        panel.grid.major.y = element_blank(),
+        panel.grid.minor = element_blank())
+```
+
+The frontal ROIs cluster around 2. The occipital ROIs sit much lower, but
+their true mean is 0.1, not zero, and each beta has a small sampling variance
+(0.04). A fixed-effects group model will therefore find the frontal effect
+overwhelmingly significant and may also detect some of the small occipital
+effects.
 
 ## Chaining operations on realized objects
 
@@ -144,33 +210,32 @@ assay(g_bh, "p")
 assay(g_bh, "q")
 ```
 
-```{r fdr-comparison, echo = FALSE, fig.cap = "Raw p-values (left) and FDR-adjusted q-values (right). The dashed line marks 0.05.", fig.height = 3.5}
+```{r fdr-helpers, include = FALSE}
+# Shared values for the comparison figure, the table and the prose below
 p_vals <- drop(assay(g_bh, "p"))
 q_vals <- drop(assay(g_bh, "q"))
 nms <- rownames(assay(g_bh, "p"))
 if (is.null(nms)) nms <- paste0("ROI_", seq_along(p_vals))
-cols <- ifelse(seq_along(p_vals) <= 3, "#5B8DBE", "#D4694A")
-
-oldpar <- par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
-on.exit(par(oldpar), add = TRUE)
-
-bp1 <- barplot(-log10(p_vals), names.arg = nms, col = cols, border = NA,
-        ylab = expression(-log[10](p)), main = "Raw p-values", las = 2,
-        cex.names = 0.8)
-abline(h = -log10(0.05), lty = 2, col = "grey40")
-
-bp2 <- barplot(-log10(q_vals), names.arg = nms, col = cols, border = NA,
-        ylab = expression(-log[10](q)), main = "BH-adjusted q-values", las = 2,
-        cex.names = 0.8)
-abline(h = -log10(0.05), lty = 2, col = "grey40")
+fmt_p <- function(x) formatC(x, format = "g", digits = 2)
+fe_se <- sqrt(1 / sum(1 / assay(g0, "var")[1, , 1]))
+stopifnot(
+  abs(fe_se - 0.1) < 1e-12,                 # "fixed-effects standard error of 0.1"
+  max(q_vals[1:3]) < 1e-80,                 # "q < 1e-80"
+  all(p_vals[4:5] < 0.05), all(q_vals[4:5] < 0.05),
+  p_vals[6] > 0.05, q_vals[6] > 0.05,       # only ROI_6 not significant
+  identical(p_vals < 0.05, q_vals < 0.05)   # BH moves no ROI across 0.05
+)
 ```
 
-ROIs with strong effects (frontal, blue bars) have vanishingly small q-values
-and sit far above the 0.05 threshold (dashed line). The occipital ROIs
-(orange), simulated around a small non-zero mean of `0.1` with tight sampling
-variance (`0.04`), show much weaker evidence: two ROIs (`ROI_4` and `ROI_5`)
-barely cross the 0.05 cutoff (`q = 0.01748` and `0.01837`), while `ROI_6`
-remains far below it (`q = 0.91439`).
+All three frontal ROIs remain significant after correction by a very wide
+margin (q < 1e-80). The occipital effects are small, but with a fixed-effects
+standard error of `r signif(fe_se, 2)` two of them are still detectable: ROI_4 and
+ROI_5 have BH q-values of `r fmt_p(q_vals[4])` and `r fmt_p(q_vals[5])`,
+below the 0.05 threshold. Only ROI_6 (p = `r fmt_p(p_vals[6])`) is not
+significant, before or after adjustment, so BH moves no ROI across the 0.05
+line. ROI_6 has the same true effect (0.1) as its occipital neighbours, but
+its four observed betas average `r f2(roi_mean[6])`, so on its own it carries
+no evidence.
 
 ## Spatial FDR
 
@@ -201,30 +266,161 @@ Samples within the same region share a group-level q-value. This is useful
 when you expect effects to cluster spatially---as they typically do in
 neuroimaging.
 
-```{r spatial-vs-standard, echo = FALSE, fig.cap = "Standard BH correction (left) versus spatial FDR (right). Spatial FDR assigns a single q-value per region.", fig.height = 3.5}
-q_bh <- drop(assay(g_bh, "q"))
-q_sp <- drop(assay(g_sfdr, "q"))
-
-oldpar <- par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
-on.exit(par(oldpar), add = TRUE)
-bp1 <- barplot(-log10(q_bh), names.arg = nms, col = cols, border = NA,
-        ylab = expression(-log[10](q)), main = "Standard BH", las = 2,
-        cex.names = 0.8)
-abline(h = -log10(0.05), lty = 2, col = "grey40")
-
-bp2 <- barplot(-log10(q_sp), names.arg = nms, col = cols, border = NA,
-        ylab = expression(-log[10](q)), main = "Spatial FDR", las = 2,
-        cex.names = 0.8)
-abline(h = -log10(0.05), lty = 2, col = "grey40")
+```{r spatial-summary, include = FALSE}
+sq_vals <- drop(assay(g_sfdr, "q"))
+occ_p <- sort(p_vals[4:6])
+simes_terms <- 3 * occ_p / seq_along(occ_p)
+simes_occ <- min(simes_terms)
+stopifnot(
+  length(unique(sq_vals[1:3])) == 1,        # one q per region
+  length(unique(sq_vals[4:6])) == 1,
+  sq_vals[1] < 1e-80,
+  abs(sq_vals[4] - simes_occ) < 1e-12,      # occipital q equals its Simes p
+  which.min(simes_terms) == 2,              # Simes driven by ROI_4 and ROI_5
+  all(sq_vals[4:5] > q_vals[4:5]),          # ROI_4/5 move slightly up
+  sq_vals[6] < 0.05, p_vals[6] > 0.5        # ROI_6 passes with no own evidence
+)
+frontal_all <- c(p_vals[1:3], q_vals[1:3], sq_vals[1:3])
+occ_all <- c(p_vals[4:6], q_vals[4:6], sq_vals[4:6])
+stopifnot(
+  max(frontal_all) < 1e-80,                 # "all frontal p and q < 1e-80"
+  min(occ_all) > 1e-4, max(occ_all) < 1     # occipital values fit the axis
+)
+cap_fdr <- sprintf(paste0(
+  "Raw p (open circle), BH q (blue) and spatial FDR q (red) for each ROI on ",
+  "one log axis. BH moves no ROI across the 0.05 line. Spatial FDR gives ",
+  "each region one q-value: ROI_4 and ROI_5 move from BH q %s and %s to %s, ",
+  "and ROI_6, which has no individual evidence (p = %s), receives the ",
+  "occipital region's q = %s and passes. Every frontal p and q is below ",
+  "1e-80, far off the axis, and is drawn as one arrow per ROI; the table ",
+  "below gives all exact values."),
+  fmt_p(q_vals[4]), fmt_p(q_vals[5]), fmt_p(sq_vals[4]), fmt_p(p_vals[6]),
+  fmt_p(sq_vals[6]))
+alt_fdr <- sprintf(paste0(
+  "Dot plot on a log-scale x axis from 1e-4 to 1 with a dashed line at ",
+  "0.05. Frontal ROI_1 to ROI_3 are compact rows, each with a single arrow ",
+  "at the left edge and the note that all three values are below 1e-80 ",
+  "(raw p %s, %s and %s; BH q %s, %s and %s; spatial q %s for all three). ",
+  "Occipital ROI_4 to ROI_6 each have three stacked marks: raw p, BH q and ",
+  "spatial q. ROI_4: p %s, BH q %s, spatial q %s. ROI_5: p %s, BH q %s, ",
+  "spatial q %s. ROI_6: p %s and BH q %s, right of the line, then spatial ",
+  "q %s, left of the line, joined by an orange line."),
+  fmt_p(p_vals[1]), fmt_p(p_vals[2]), fmt_p(p_vals[3]),
+  fmt_p(q_vals[1]), fmt_p(q_vals[2]), fmt_p(q_vals[3]), fmt_p(sq_vals[1]),
+  fmt_p(p_vals[4]), fmt_p(q_vals[4]), fmt_p(sq_vals[4]),
+  fmt_p(p_vals[5]), fmt_p(q_vals[5]), fmt_p(sq_vals[5]),
+  fmt_p(p_vals[6]), fmt_p(q_vals[6]), fmt_p(sq_vals[6]))
 ```
 
-Notice that within each region, the spatial FDR q-values are identical---the
-algorithm tests region-level hypotheses (whether a region contains at least one
-signal) rather than individual ROI hypotheses. Consequently, broadcasting the
-occipital region's Simes-BH q-value to `ROI_4`--`ROI_6` reflects regional
-inference, not ROI-level discovery at `ROI_6`. Spatial FDR can be more
-powerful than standard BH when the spatial grouping reflects real biological
-structure and regional inference is the scientific target.
+```{r fdr-comparison, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 4.2, fig.cap = cap_fdr, fig.alt = alt_fdr}
+# Occipital rows stack the three measures (p on top, spatial q at the
+# bottom) on one log axis. Frontal values are all < 1e-80, so each frontal
+# ROI gets one compact row with a single arrow at the axis floor.
+floor <- 1e-4
+measures <- c("p", "BH q", "spatial q")
+meas_cols <- c(p = "grey40", `BH q` = "#1F4E79", `spatial q` = "#AE1703")
+dodge <- c(p = 0.3, `BH q` = 0, `spatial q` = -0.3)
+row_y <- c(0, -0.6, -1.2, -2.6, -3.6, -4.6)   # frontal rows are compact
+occ <- 4:6
+pt <- data.frame(
+  roi = rep(nms[occ], times = 3),
+  idx = rep(occ, times = 3),
+  region = "Occipital",
+  measure = rep(measures, each = length(occ)),
+  value = c(p_vals[occ], q_vals[occ], sq_vals[occ])
+)
+pt$y <- row_y[pt$idx] + dodge[pt$measure]
+pt$colour <- meas_cols[pt$measure]
+pt$fill <- ifelse(pt$measure == "p", "white", pt$colour)
+# Labels only where the caption needs them: ROI_4 names all three
+# measures (it doubles as the key), ROI_5 its BH q, ROI_6 its p/BH q
+# (equal at two digits) and spatial q.
+lab_of <- function(i, m, txt) {
+  r <- pt[pt$idx == i & pt$measure == m, ]
+  data.frame(x = r$value / 1.3, y = r$y, label = txt, colour = r$colour)
+}
+labs_df <- rbind(
+  lab_of(4, "p", paste("p", fmt_p(p_vals[4]))),
+  lab_of(4, "BH q", paste("BH q", fmt_p(q_vals[4]))),
+  lab_of(4, "spatial q", paste("spatial q", fmt_p(sq_vals[4]))),
+  lab_of(5, "BH q", fmt_p(q_vals[5])),
+  lab_of(6, "p", paste("p and BH q", fmt_p(p_vals[6]))),
+  lab_of(6, "spatial q", paste("spatial q", fmt_p(sq_vals[6])))
+)
+labs_df$region <- "Occipital"
+stopifnot(fmt_p(p_vals[6]) == fmt_p(q_vals[6]))   # "p and BH q 0.91"
+path6 <- pt[pt$idx == 6, ]
+path6 <- path6[order(-path6$y), ]
+fr <- data.frame(region = "Frontal", y = row_y[1:3], roi = nms[1:3])
+fr_note <- data.frame(region = "Frontal", x = floor * 7, y = row_y[2],
+                      label = "p, BH q and spatial q all < 1e-80")
+thr <- data.frame(region = "Frontal", x = 0.05 * 1.12, y = row_y[1],
+                  label = "p or q = 0.05")
+ggplot() +
+  geom_vline(xintercept = 0.05, colour = "grey55", linetype = "dashed",
+             linewidth = 0.4) +
+  geom_path(data = path6, aes(value, y), colour = "#D74A21",
+            linewidth = 0.6) +
+  geom_segment(data = fr, aes(x = floor * 5, xend = floor, y = y, yend = y),
+               colour = "grey40", linewidth = 0.5,
+               arrow = grid::arrow(length = grid::unit(0.12, "cm"),
+                                   type = "closed")) +
+  geom_text(data = fr_note, aes(x, y, label = label), hjust = 0,
+            size = 3.8, colour = "grey30") +
+  geom_point(data = pt, aes(value, y, colour = colour, fill = fill),
+             shape = 21, size = 2.6, stroke = 0.8) +
+  geom_text(data = labs_df, aes(x, y, label = label, colour = colour),
+            hjust = 1, size = 3.8) +
+  geom_text(data = thr, aes(x, y, label = label), hjust = 0, size = 3.6,
+            colour = "grey35") +
+  facet_grid(region ~ ., scales = "free_y", space = "free_y",
+             switch = "y") +
+  scale_colour_identity() +
+  scale_fill_identity() +
+  scale_x_log10(limits = c(floor, 1),
+                breaks = c(floor, 1e-3, 1e-2, 0.1, 1),
+                labels = c(paste0(intToUtf8(8804), " 1e-4"), "0.001", "0.01",
+                           "0.1", "1"),
+                expand = expansion(mult = c(0.02, 0.03))) +
+  scale_y_continuous(breaks = row_y, labels = nms,
+                     expand = expansion(add = c(0.45, 0.4))) +
+  labs(x = "p or q value (log scale)", y = NULL) +
+  theme(strip.background = element_blank(),
+        strip.placement = "outside",
+        strip.text.y.left = element_text(angle = 0, hjust = 1, vjust = 1,
+                                         face = "bold"),
+        panel.grid.major.y = element_blank(),
+        panel.grid.minor = element_blank())
+```
+
+```{r fdr-table, echo = FALSE}
+knitr::kable(
+  data.frame(
+    ROI = nms,
+    Region = roi_region,
+    p = fmt_p(p_vals),
+    `BH q` = fmt_p(q_vals),
+    `Spatial FDR q` = fmt_p(sq_vals),
+    check.names = FALSE
+  ),
+  align = "llrrr",
+  caption = "Raw p, BH q and spatial FDR q for each ROI (two significant digits)."
+)
+```
+
+Within each region the spatial FDR q-values are identical: the algorithm
+tests regions, not individual ROIs. The occipital region as a whole carries
+real evidence (Simes p = `r fmt_p(simes_occ)`, driven by ROI_4 and ROI_5), so
+every occipital ROI receives that q-value, including ROI_6, whose own p-value
+is `r fmt_p(p_vals[6])`. In this simulation that is a gain: ROI_6 shares the
+region's small true effect, which BH misses because its observed mean happens
+to be `r f2(roi_mean[6])`. The q-value cannot tell the difference, though. A
+spatial FDR q-value is a statement about the region ("this region contains
+signal"), not evidence that each member ROI is active; a truly null ROI in
+the same region would be reported with the same q = `r fmt_p(sq_vals[6])`.
+Spatial FDR gains power when the grouping matches real structure, because
+evidence pooled across neighbouring locations strengthens the signal. Check
+the per-ROI p-values before interpreting any single location.
 
 ### Requirements for spatial FDR
 
