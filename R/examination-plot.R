@@ -6,7 +6,7 @@ utils::globalVariables(c(
   "subject", "surprise_energy", "validity_concern", "value", "x", "y",
   "column", "label_x", "label_y", "label_hjust", "rank_display",
   "gain_display", "contrast", "estimand", "assay", "label_vjust",
-  "label_colour", "gain_text", "x_value", "y_value"
+  "label_colour", "gain_text", "x_value", "y_value", "colour"
 ))
 
 # Presentation constants shared by the static views. Colours are semantic
@@ -201,9 +201,9 @@ utils::globalVariables(c(
   mode <- as.character(mode)
   known <- c(
     exact = "exact deletion",
-    tau2_fixed_full = "analytic deletion, \u03c4\u00b2 fixed at the full fit",
-    tau2_refit_exact = "exact refit, \u03c4\u00b2 re-estimated",
-    tau2_deleted_exact = "exact refit, \u03c4\u00b2 re-estimated",
+    tau2_fixed_full = "analytic deletion, tau^2 fixed at the full fit",
+    tau2_refit_exact = "exact refit, tau^2 re-estimated",
+    tau2_deleted_exact = "exact refit, tau^2 re-estimated",
     observed = "observed",
     descriptive = "descriptive"
   )
@@ -454,7 +454,7 @@ plot.gds_examination <- function(x,
     span <- if (min(eligible) == max(eligible)) {
       format(min(eligible))
     } else {
-      paste0(min(eligible), "\u2013", max(eligible))
+      paste0(min(eligible), "-", max(eligible))
     }
     total <- if (length(n_features) == 1L && is.finite(n_features)) {
       paste0(" of ", n_features)
