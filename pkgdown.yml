@@ -10,7 +10,7 @@ articles:
   repeated-measures-lmm: repeated-measures-lmm.html
   spatial-operations: spatial-operations.html
   whole-brain-permutation: whole-brain-permutation.html
-last_built: 2026-12-21T22:21Z
+last_built: 2026-12-22T16:58Z
 urls:
   reference: https://bbuchsbaum.github.io/fmrigds/reference
   article: https://bbuchsbaum.github.io/fmrigds/articles

@@ -62,58 +62,91 @@
 
     
     
-<script>document.addEventListener("DOMContentLoaded",function(){document.body.classList.remove("palette-red","palette-lapis","palette-ochre","palette-teal","palette-green","palette-violet","preset-homage","preset-interaction","preset-study","preset-structural","preset-adobe","preset-midnight");document.body.classList.add("palette-red","preset-interaction");});</script><p>Repeated-measures fMRI analyses are often statistically simple but
-operationally awkward. You have one effect estimate per ROI or voxel,
-per subject, per visit or condition, and you want a group model that
-respects the repeated structure without hand-writing a loop over
-samples. <code>fmrigds</code> gives you a narrow, fast path for that
-case.</p>
-<p>This vignette shows the supported contract: one grouping factor,
-Gaussian responses, shared observation layout across samples, and either
-a random intercept or a random intercept plus one within-subject slope.
-By the end, you will have one model-level GDS containing fixed-effect
-estimates and variance-component assays that you can inspect or write
-out like any other group result. You will also know when to use an
-unweighted model, when to treat first-level variances as known sampling
-variances, what <code>pooled</code> actually pools, and which claims the
-available summary statistics can support.</p>
+<script>document.addEventListener("DOMContentLoaded",function(){document.body.classList.remove("palette-red","palette-lapis","palette-ochre","palette-teal","palette-green","palette-violet","preset-homage","preset-interaction","preset-study","preset-structural","preset-adobe","preset-midnight");document.body.classList.add("palette-red","preset-homage");});</script><p>Repeated-measures fMRI analyses are statistically straightforward but
+operationally awkward: you have one effect estimate per ROI or voxel,
+per subject, per visit or condition, and you want a group mixed model
+without hand-writing a loop over samples. <code>fmrigds</code> provides
+a narrow, fast set of linear mixed-model (LMM) reducers for that
+case—one grouping factor, Gaussian responses, shared observation layout
+across samples, and either a random intercept or a random intercept plus
+one within-subject slope.</p>
 <div class="section level2">
-<h2 id="what-does-the-input-look-like">What does the input look like?<a class="anchor" aria-label="anchor" href="#what-does-the-input-look-like"></a>
+<h2 id="choosing-a-reducer">Choosing a reducer<a class="anchor" aria-label="anchor" href="#choosing-a-reducer"></a>
 </h2>
-<p>The easiest route is a stacked long table with one row per sample,
-subject, and repeated-measure level. Here we build a small ROI example
-with three visits:</p>
-<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">subjects</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"sub-"</span>, <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"%02d"</span>, <span class="fl">1</span><span class="op">:</span><span class="fl">6</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="va">visits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pre"</span>, <span class="st">"mid"</span>, <span class="st">"post"</span><span class="op">)</span></span>
-<span><span class="va">time</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1</span>, <span class="fl">0</span>, <span class="fl">1</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">rm_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/expand.grid.html" class="external-link">expand.grid</a></span><span class="op">(</span></span>
-<span>  sample <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI_1"</span>, <span class="st">"ROI_2"</span><span class="op">)</span>,</span>
-<span>  subject <span class="op">=</span> <span class="va">subjects</span>,</span>
-<span>  contrast <span class="op">=</span> <span class="va">visits</span>,</span>
-<span>  KEEP.OUT.ATTRS <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">subject_intercept</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">0.25</span>, <span class="op">-</span><span class="fl">0.10</span>, <span class="fl">0.00</span>, <span class="fl">0.10</span>, <span class="fl">0.20</span>, <span class="fl">0.30</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">subject_intercept</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">subjects</span></span>
-<span><span class="va">subject_slope</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">0.10</span>, <span class="op">-</span><span class="fl">0.04</span>, <span class="fl">0.00</span>, <span class="fl">0.02</span>, <span class="fl">0.06</span>, <span class="fl">0.12</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">subject_slope</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">subjects</span></span>
-<span><span class="va">sample_shift</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>ROI_1 <span class="op">=</span> <span class="fl">0.00</span>, ROI_2 <span class="op">=</span> <span class="fl">0.35</span><span class="op">)</span></span>
-<span><span class="va">sample_slope</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>ROI_1 <span class="op">=</span> <span class="fl">0.45</span>, ROI_2 <span class="op">=</span> <span class="fl">0.70</span><span class="op">)</span></span>
-<span><span class="va">sample_slope_scale</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>ROI_1 <span class="op">=</span> <span class="fl">0.5</span>, ROI_2 <span class="op">=</span> <span class="fl">2.0</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">rm_df</span><span class="op">$</span><span class="va">time</span> <span class="op">&lt;-</span> <span class="va">time</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/match.html" class="external-link">match</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">$</span><span class="va">contrast</span>, <span class="va">visits</span><span class="op">)</span><span class="op">]</span></span>
-<span><span class="va">slope_i</span> <span class="op">&lt;-</span> <span class="va">sample_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">+</span></span>
-<span>  <span class="va">sample_slope_scale</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">*</span> <span class="va">subject_slope</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span></span>
-<span><span class="va">rm_signal</span> <span class="op">&lt;-</span> <span class="fl">0.9</span> <span class="op">+</span></span>
-<span>  <span class="va">sample_shift</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">sample</span><span class="op">]</span> <span class="op">+</span></span>
-<span>  <span class="va">subject_intercept</span><span class="op">[</span><span class="va">rm_df</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span> <span class="op">+</span></span>
-<span>  <span class="va">slope_i</span> <span class="op">*</span> <span class="va">rm_df</span><span class="op">$</span><span class="va">time</span></span>
-<span><span class="va">rm_df</span><span class="op">$</span><span class="va">beta</span> <span class="op">&lt;-</span> <span class="va">rm_signal</span> <span class="op">+</span> <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fl">0.06</span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">)</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
+<p>Start from the summary statistics you actually have. The response
+assay is named <code>beta</code>, though it can be any approximately
+Gaussian subject-level effect estimate on a consistent scale across
+subjects and visits.</p>
+<table class="table">
+<colgroup>
+<col width="33%">
+<col width="33%">
+<col width="33%">
+</colgroup>
+<thead><tr class="header">
+<th>Available input</th>
+<th>Reducer</th>
+<th>What the model captures</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>Effect estimate only</td>
+<td>
+<code>lmm:ri</code> or <code>lmm:ri_slope1</code>
+</td>
+<td>Empirical second-level covariance without separating first-level
+sampling error</td>
+</tr>
+<tr class="even">
+<td>Effect estimate + <code>var</code> or <code>se</code>
+</td>
+<td>
+<code>lmm:ri_knownvar</code> or
+<code>lmm:ri_slope1_knownvar</code>
+</td>
+<td>Supplied marginal sampling variance as known plus additional
+heterogeneity</td>
+</tr>
+<tr class="odd">
+<td>Effect estimate + <em>t</em> or <em>z</em>
+</td>
+<td>Recover <code>var</code> only when exact <code>beta / se</code>
+</td>
+<td>Same as <code>*_knownvar</code>; verify provenance before squaring
+<code>beta / t</code>
+</td>
+</tr>
+<tr class="even">
+<td>
+<em>t</em> or <em>z</em> only</td>
+<td>None (not an effect-scale LMM)</td>
+<td>Standardized statistics do not recover effect magnitude and sampling
+variance</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Do not substitute <em>t</em> or <em>z</em> maps for
+<code>beta</code>.</strong> A <em>t</em> statistic mixes effect size
+with uncertainty and degrees of freedom, and a <em>z</em> map may be a
+<em>p</em>-value transform rather than <code>beta / se</code>. When an
+unthresholded <em>t</em> map is verified to equal <code>beta / se</code>
+for the same contrast, <code>var = (beta / t)^2</code>; if you have a
+trustworthy <code>se</code> assay, <code>*_knownvar</code> reducers
+derive <code>var</code> automatically. For evidence combination rather
+than effect-scale modeling, methods like <code>combine:stouffer</code>
+require accounting for within-subject dependence first.</p>
+</blockquote>
+</div>
+<div class="section level2">
+<h2 id="quick-start-from-long-table-to-mixed-model">Quick start: from long table to mixed model<a class="anchor" aria-label="anchor" href="#quick-start-from-long-table-to-mixed-model"></a>
+</h2>
+<p>The simplest input is a long table with one row per sample, subject,
+and repeated-measure level. Here we simulate six subjects measured at
+three visits (<code>pre</code>, <code>mid</code>, <code>post</code>,
+coded as centered <code>time</code> = -1, 0, 1) across two ROIs that
+deliberately differ in how much individual slopes vary across
+subjects.</p>
 <table class="table">
 <thead><tr class="header">
 <th align="left">sample</th>
@@ -128,191 +161,62 @@ with three visits:</p>
 <td align="left">sub-01</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.2124128</td>
+<td align="right">0.212</td>
 </tr>
 <tr class="even">
 <td align="left">ROI_2</td>
 <td align="left">sub-01</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.5110186</td>
+<td align="right">0.511</td>
 </tr>
 <tr class="odd">
 <td align="left">ROI_1</td>
 <td align="left">sub-02</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.3198623</td>
+<td align="right">0.320</td>
 </tr>
 <tr class="even">
 <td align="left">ROI_2</td>
 <td align="left">sub-02</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.6257168</td>
+<td align="right">0.626</td>
 </tr>
 <tr class="odd">
 <td align="left">ROI_1</td>
 <td align="left">sub-03</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.4697705</td>
+<td align="right">0.470</td>
 </tr>
 <tr class="even">
 <td align="left">ROI_2</td>
 <td align="left">sub-03</td>
 <td align="left">pre</td>
 <td align="right">-1</td>
-<td align="right">0.5007719</td>
+<td align="right">0.501</td>
 </tr>
 </tbody>
 </table>
-<p>The <code>time</code> column is constant within each visit, so it can
-be collapsed into contrast-level metadata during ingestion. The two
-simulated ROIs deliberately have different amounts of subject-to-subject
-slope variation; that makes the pooled-versus-voxelwise assumption
-visible later.</p>
-<p>The response is <code>beta</code>. Despite the name, it need not be a
-raw regression coefficient: it can be any approximately Gaussian
-subject-level effect estimate with a consistent definition and scale
-across subjects and visits. Choose the reducer from the information that
-is actually available:</p>
-<table class="table">
-<colgroup>
-<col width="33%">
-<col width="33%">
-<col width="33%">
-</colgroup>
-<thead><tr class="header">
-<th>Available input</th>
-<th>Recommended reducer</th>
-<th>What the model can claim</th>
-</tr></thead>
-<tbody>
-<tr class="odd">
-<td>Effect estimate only</td>
-<td>
-<code>lmm:ri</code> or <code>lmm:ri_slope1</code>
-</td>
-<td>Models the empirical second-level covariance, without separating
-first-level sampling error</td>
-</tr>
-<tr class="even">
-<td>Effect estimate plus variance or standard error</td>
-<td>Matching <code>*_knownvar</code> reducer</td>
-<td>Treats the supplied marginal sampling variance as known and
-estimates additional heterogeneity</td>
-</tr>
-<tr class="odd">
-<td>Effect estimate plus <em>t</em> or <em>z</em>
-</td>
-<td>Derive or supply <code>var</code> only when the effect-scale
-standard error can be recovered</td>
-<td>Same interpretation as <code>*_knownvar</code>; the test statistic
-alone is not the variance</td>
-</tr>
-<tr class="even">
-<td>
-<em>t</em> or <em>z</em> only</td>
-<td>No effect-scale repeated-measures LMM</td>
-<td>The effect magnitude and its sampling variance cannot generally be
-recovered from a standardized statistic alone</td>
-</tr>
-</tbody>
-</table>
-<p>A <em>t</em> or <em>z</em> statistic is therefore not interchangeable
-with an effect estimate: its scale also depends on uncertainty and, for
-<em>t</em>, degrees of freedom. When an unthresholded <em>t</em> map was
-computed exactly as <code>beta / se</code> for the same contrast, the
-effect-scale variance can be recovered as <code>(beta / t)^2</code>;
-verify that provenance before using it. A <em>z</em> map may instead be
-a signed transformation of a <em>p</em> value, in which case
-<code>beta / z</code> is not the first-level standard error. If a
-trustworthy <code>se</code> assay is available, the known-variance
-reducers derive <code>var</code> from it automatically.</p>
-<p>If the scientific target is evidence combination rather than an
-effect-scale repeated-measures model, a method such as
-<code>combine:stouffer</code> may be appropriate after accounting for
-dependence. Repeated observations from the same subject are not
-independent inputs to an ordinary Stouffer combination.</p>
+<p>Because <code>time</code> is constant within each visit,
+<code>gds(..., contrast_data_cols = "time")</code> stores it as
+contrast-level metadata automatically. Plotting the subject trajectories
+makes the two random-effect structures visible before fitting a single
+parameter:</p>
+<div class="figure">
+<img src="repeated-measures-lmm_files/figure-html/trajectories-plot-1.png" class="r-plt" alt="Two-panel line chart for ROI_1 and ROI_2 showing beta across visits pre, mid, and post for six subjects. ROI_1 trajectories rise nearly in parallel around a slope of 0.45; ROI_2 trajectories rise more steeply around 0.70 and fan out widely across subjects." width="100%"><p class="caption">
+Subject trajectories across three visits in the simulated example. Both
+ROIs show vertical shifts between subjects (random intercepts), while
+ROI_2 also fans out strongly across visits (larger random-slope
+variance). Thin lines are individual subjects; bold lines are visit
+means.
+</p>
 </div>
-<div class="section level2">
-<h2 id="what-model-is-fitted">What model is fitted?<a class="anchor" aria-label="anchor" href="#what-model-is-fitted"></a>
-</h2>
-<p>For sample
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>,
-subject
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>,
-and repeated-measure level
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>,
-every random intercept plus slope reducer uses the same conditional
-mean:</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub><mo>=</mo><msubsup><mi>x</mi><mrow><mi>i</mi><mi>r</mi></mrow><mi>𝖳</mi></msubsup><msub><mi>β</mi><mi>v</mi></msub><mo>+</mo><msub><mi>b</mi><mrow><mn>0</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>+</mo><msub><mi>t</mi><mi>r</mi></msub><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>+</mo><msub><mi>ϵ</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
-y_{vir} = x_{ir}^{\mathsf T}\beta_v + b_{0iv} + t_r b_{1iv} + \epsilon_{vir}.
-</annotation></semantics></math></p>
-<p>Here,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><annotation encoding="application/x-tex">x_{ir}</annotation></semantics></math>
-is the row of the fixed-effects design built from <code>formula</code>,
-and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mi>r</mi></msub><annotation encoding="application/x-tex">t_r</annotation></semantics></math>
-is the numeric variable named by <code>options$slope</code>. The simpler
-random-intercept reducers drop
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><annotation encoding="application/x-tex">b_{1iv}</annotation></semantics></math>.</p>
-<p>The two reducer families differ in their marginal covariance. The
-unweighted methods assume</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mo stretchy="false" form="prefix">(</mo><msub><mi>b</mi><mrow><mn>0</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>∼</mo><mi>N</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mspace width="0.278em"></mspace><msubsup><mi>σ</mi><mi>v</mi><mn>2</mn></msubsup><msub><mi mathvariant="normal">Λ</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>ϵ</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>∼</mo><mi>N</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><mspace width="0.278em"></mspace><msubsup><mi>σ</mi><mi>v</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">
-\begin{aligned}
-(b_{0iv}, b_{1iv})^{\mathsf T} &amp;\sim N(0,\;\sigma_v^2 \Lambda_v),\\
-\epsilon_{vir} &amp;\sim N(0,\;\sigma_v^2).
-\end{aligned}
-</annotation></semantics></math></p>
-<p>This parameterization separates the sample-specific residual scale —
-<code>sigma2</code> or <code>vc_resid</code> — from relative
-random-effect variances in λ (<code>lambda_intercept</code>,
-<code>lambda_slope</code>, and, for a full covariance,
-<code>lambda_cov_intercept_slope</code>). The absolute random-effect
-variances reported as <code>vc_intercept</code> and
-<code>vc_slope</code> are λ multiplied by <code>sigma2</code>. The
-simpler <code>lmm:ri</code> reducer drops
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><annotation encoding="application/x-tex">b_{1iv}</annotation></semantics></math>
-and estimates one intercept-to-residual variance ratio,
-<code>lambda</code>.</p>
-<p>The <code>*_knownvar</code> methods instead use the supplied
-sampling-variance vector
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>v</mi></msub><annotation encoding="application/x-tex">d_v</annotation></semantics></math>:</p>
-<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mi>v</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>d</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msubsup><mi>σ</mi><mrow><mtext mathvariant="normal">resid</mtext><mo>,</mo><mi>v</mi></mrow><mn>2</mn></msubsup><mi>I</mi><mo>+</mo><mi>Z</mi><msub><mi>G</mi><mi>v</mi></msub><msup><mi>Z</mi><mi>𝖳</mi></msup><mi>.</mi></mrow><annotation encoding="application/x-tex">
-V_v = \operatorname{diag}(d_v) + \sigma_{\text{resid},v}^2 I
-      + ZG_vZ^{\mathsf T}.
-</annotation></semantics></math></p>
-<p>Here,
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mi>v</mi></msub><annotation encoding="application/x-tex">G_v</annotation></semantics></math>
-contains absolute random-effect variances and
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msubsup><mi>σ</mi><mrow><mtext mathvariant="normal">resid</mtext><mo>,</mo><mi>v</mi></mrow><mn>2</mn></msubsup><annotation encoding="application/x-tex">\sigma_{\text{resid},v}^2</annotation></semantics></math>
-is additional observation-level heterogeneity. The known sampling
-variances establish an absolute scale, so these reducers report
-<code>vc_intercept</code>, <code>vc_slope</code>, and
-<code>vc_resid</code> but not relative <code>lambda_*</code> assays.
-They treat <code>var</code> as fixed input rather than estimating a
-common multiplier for it.</p>
-<p><code>covariance = "diag"</code> fixes the intercept–slope covariance
-to zero. <code>covariance = "full"</code> estimates that covariance
-through a Cholesky parameterization and also reports
-<code>corr_intercept_slope</code>. The full model is more flexible, but
-it spends an additional variance parameter and can be weakly identified
-when there are few subjects or few repeated-measure levels. Centering
-the slope variable before ingestion makes the random intercept refer to
-a meaningful time point and usually makes the intercept–slope covariance
-easier to interpret.</p>
-</div>
-<div class="section level2">
-<h2 id="what-is-the-fastest-end-to-end-path">What is the fastest end-to-end path?<a class="anchor" aria-label="anchor" href="#what-is-the-fastest-end-to-end-path"></a>
-</h2>
-<p>Use <code>gds(..., contrast_data_cols = "time")</code> to put the
-repeated-measure metadata on the contrast axis, then call
-<code><a href="../reference/reduce.html">reduce()</a></code> with one of the restricted LMM reducers. The first
-example has effect estimates but no sampling variances, so it uses the
-unweighted method:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<p>Now pass the table through <code><a href="../reference/gds.html">gds()</a></code> and
+<code><a href="../reference/reduce.html">reduce()</a></code> using <code>method = "lmm:ri_slope1"</code>:</p>
+<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_rm</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
@@ -325,15 +229,13 @@ unweighted method:</p>
 <span>    <span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
-<p>The result is still a GDS, but the subject and contrast axes have
-collapsed to the model level. A compact summary is usually easier to
-read than printing individual assay arrays:</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="va">lmm_summary_display</span>, row.names <span class="op">=</span> <span class="cn">FALSE</span>, align <span class="op">=</span> <span class="st">"lrrrrr"</span>,</span>
-<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Intercept"</span>, <span class="st">"Time slope"</span>, <span class="st">"Intercept var."</span>,</span>
-<span>                <span class="st">"Slope var."</span>, <span class="st">"Slope ratio λ"</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
+<p>The result is a model-level GDS (<code>subjects = "meta"</code>,
+<code>contrasts = "model"</code>). Fixed effects use the standard
+regression assay names (<code>coef:&lt;term&gt;</code>,
+<code>se_coef:&lt;term&gt;</code>, <code>t_coef:&lt;term&gt;</code>,
+<code>p_coef:&lt;term&gt;</code>), and variance components appear
+alongside them as ordinary assays (<code>vc_intercept</code>,
+<code>vc_slope</code>, <code>lambda_slope</code>):</p>
 <table class="table">
 <colgroup>
 <col width="8%">
@@ -370,116 +272,27 @@ read than printing individual assay arrays:</p>
 </tr>
 </tbody>
 </table>
-<p>Fixed-effect outputs still follow the same naming convention as the
-regression reducers (<code>coef:&lt;term&gt;</code>,
-<code>se_coef:&lt;term&gt;</code>, <code>t_coef:&lt;term&gt;</code>,
-<code>p_coef:&lt;term&gt;</code>), while variance components are exposed
-as ordinary assays such as <code>vc_intercept</code>,
-<code>vc_slope</code>, and <code>lambda_slope</code>.</p>
+<p>The fitted variance components match the plot: <code>ROI_2</code> has
+a much larger slope variance ratio
+(<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>λ</mi><mtext mathvariant="normal">slope</mtext></msub><annotation encoding="application/x-tex">\lambda_{\text{slope}}</annotation></semantics></math>
+= 5.49) than <code>ROI_1</code> (0.022).</p>
 </div>
 <div class="section level2">
-<h2 id="how-are-the-random-effects-estimated">How are the random effects estimated?<a class="anchor" aria-label="anchor" href="#how-are-the-random-effects-estimated"></a>
+<h2 id="incorporating-first-level-variances-_knownvar">Incorporating first-level variances (<code>*_knownvar</code>)<a class="anchor" aria-label="anchor" href="#incorporating-first-level-variances-_knownvar"></a>
 </h2>
-<p>All four reducers stack the subject-by-visit observations for every
-sample, build one shared fixed-effects matrix and one shared
-random-effects design, and integrate the subject-specific random effects
-out of the Gaussian marginal likelihood. They estimate the covariance of
-the random effects; they do not return subject-level conditional modes
-or BLUPs.</p>
-<p>The unweighted reducers then:</p>
-<ol style="list-style-type: decimal">
-<li>optimize the relative covariance parameters λ by profile maximum
-likelihood (<code>fit = "ML"</code>) or restricted maximum likelihood
-(<code>fit = "REML"</code>);</li>
-<li>conditional on those fitted parameters, solve the generalized
-least-squares problem for each sample’s fixed effects; and</li>
-<li>estimate a residual scale for each sample, then convert the relative
-covariance parameters into the absolute <code>vc_*</code>
-components.</li>
-</ol>
-<p>For a known-variance reducer, <code>diag(var)</code> remains fixed
-while the optimizer estimates the absolute random-effect covariance
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math>
-and the additional residual variance <code>vc_resid</code>. At every
-trial covariance, the reducer profiles out the fixed effects with
-generalized least squares. There is no single residual scale that can be
-factored out of the whole covariance, which is why these methods do not
-report relative <code>lambda_*</code> components.</p>
-<p>REML is the default because it accounts for the fixed-effects degrees
-of freedom while estimating variance components. ML is mainly useful
-when models with different fixed-effects structures must be compared on
-the same data. For <code>lmm:ri</code>, the optimizer explicitly
-considers the zero random-intercept boundary. With
-<code>covariance = "full"</code>, the slope methods obtain
-positive-definite covariance matrices from a Cholesky factor. Any of the
-fitted variance components can be near zero at the numerical boundary,
-especially with few subjects or little replication.</p>
-<p>The reported fixed-effect standard errors are plug-in GLS standard
-errors: they condition on the fitted variance parameters. The reported
-<em>t</em> tests use <code>n_observations - n_fixed_effects</code>
-residual degrees of freedom. They do not use Satterthwaite or
-Kenward–Roger corrections and do not propagate uncertainty in the
-estimated variance components. With few subjects or weakly identified
-random slopes, treat <code>p_coef:*</code> as an approximate screening
-summary rather than small-sample-calibrated inference. The restricted
-implementation is designed for fast, common-design imaging fits; it is
-not a drop-in replacement for every inferential feature of
-<code>lmer()</code>. The <code>p_coef:*</code> assays are also
-uncorrected for the number of ROIs or voxels tested.</p>
-</div>
-<div class="section level2">
-<h2 id="how-do-first-level-variance-estimates-enter-the-model">How do first-level variance estimates enter the model?<a class="anchor" aria-label="anchor" href="#how-do-first-level-variance-estimates-enter-the-model"></a>
-</h2>
-<p>The original <code>lmm:ri</code> and <code>lmm:ri_slope1</code>
-reducers are unweighted: they require only <code>beta</code>. If the
-input also contains <code>var</code> or <code>se</code>, it is carried
-by the source GDS but is not used in their likelihood, estimates, or
-weights. Their <code>sigma2</code> and <code>vc_*</code> outputs are
-estimated entirely from the supplied effects.</p>
-<p>The following check deliberately adds implausibly heterogeneous
-first-level variances. The LMM result is unchanged because
-<code>var</code> is outside this reducer’s input contract:</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">rm_df_with_var</span> <span class="op">&lt;-</span> <span class="va">rm_df</span></span>
-<span><span class="va">rm_df_with_var</span><span class="op">$</span><span class="va">var</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1e-6</span>, <span class="fl">100</span><span class="op">)</span>,</span>
-<span>                          length.out <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_with_var</span><span class="op">)</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">g_var_probe</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_with_var</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
-<span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
-<span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
-<span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>      slope <span class="op">=</span> <span class="st">"time"</span>,</span>
-<span>      covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
-<span>      fit <span class="op">=</span> <span class="st">"REML"</span>,</span>
-<span>      theta_mode <span class="op">=</span> <span class="st">"voxelwise"</span></span>
-<span>    <span class="op">)</span></span>
-<span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">max_change</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">name</span><span class="op">)</span> <span class="op">{</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_var_probe</span>, <span class="va">name</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="va">name</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="op">}</span></span>
-<span><span class="va">variance_probe</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  output <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"time coefficient"</span>, <span class="st">"time standard error"</span>,</span>
-<span>             <span class="st">"slope variance ratio"</span><span class="op">)</span>,</span>
-<span>  largest_absolute_change <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"coef:time"</span><span class="op">)</span>,</span>
-<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"se_coef:time"</span><span class="op">)</span>,</span>
-<span>    <span class="fu">max_change</span><span class="op">(</span><span class="st">"lambda_slope"</span><span class="op">)</span></span>
-<span>  <span class="op">)</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/transform.html" class="external-link">transform</a></span><span class="op">(</span><span class="va">variance_probe</span>,</span>
-<span>            largest_absolute_change <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">signif</a></span><span class="op">(</span><span class="va">largest_absolute_change</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Output"</span>, <span class="st">"Largest absolute change"</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
+<div class="section level3">
+<h3 id="unweighted-reducers-ignore-var">Unweighted reducers ignore <code>var</code><a class="anchor" aria-label="anchor" href="#unweighted-reducers-ignore-var"></a>
+</h3>
+<p><code>lmm:ri</code> and <code>lmm:ri_slope1</code> are strictly
+unweighted—they require only <code>beta</code>. Even if your GDS carries
+a <code>var</code> or <code>se</code> assay, those values never enter
+the unweighted likelihood or weights. Adding wildly varying first-level
+variances (<code>1e-6</code> vs <code>100</code>) leaves every
+unweighted output unchanged:</p>
 <table class="table">
 <thead><tr class="header">
-<th align="left">Output</th>
-<th align="right">Largest absolute change</th>
+<th align="left">Unweighted output</th>
+<th align="right">Max change after adding var = 1e-6 / 100</th>
 </tr></thead>
 <tbody>
 <tr class="odd">
@@ -496,70 +309,45 @@ first-level variances. The LMM result is unchanged because
 </tr>
 </tbody>
 </table>
-<p>For an unweighted fit, this has two distinct implications:</p>
-<ul>
-<li>A biased first-level variance estimate does <strong>not</strong>
-directly create an excessive inverse-variance weight.</li>
-<li>Differences in first-level precision are nevertheless unmodeled.
-Variation due to scan duration, motion, censoring, design efficiency, or
-first-level noise modeling is absorbed into the LMM residual and is not
-separated from other within-subject variation. When precision differs
-materially across observations, the homoscedastic residual assumption
-can be poor and the nominal fixed-effect standard errors can be
-misleading.</li>
-</ul>
-<p>Use <code>lmm:ri_knownvar</code> or
-<code>lmm:ri_slope1_knownvar</code> when the input variances should
-enter the model. For each sample, these reducers fit</p>
+<p>That cuts both ways: a miscalibrated first-level variance cannot
+inject an extreme inverse-variance weight into an unweighted fit,
+<strong>but</strong> real differences in scan length, motion, censoring,
+or design efficiency are absorbed into a single homoscedastic residual
+term.</p>
+</div>
+<div class="section level3">
+<h3 id="known-variance-fits">Known-variance fits<a class="anchor" aria-label="anchor" href="#known-variance-fits"></a>
+</h3>
+<p>When you want first-level sampling variances
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
+to weight the observations, switch to <code>lmm:ri_knownvar</code> or
+<code>lmm:ri_slope1_knownvar</code>. For each sample, the marginal
+covariance becomes</p>
 <p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>v</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msubsup><mi>σ</mi><mtext mathvariant="normal">resid</mtext><mn>2</mn></msubsup><mi>I</mi><mo>+</mo><mi>Z</mi><mi>G</mi><msup><mi>Z</mi><mi>𝖳</mi></msup><mo>,</mo></mrow><annotation encoding="application/x-tex">
 V = \operatorname{diag}(v) + \sigma_{\text{resid}}^2 I + ZGZ^{\mathsf T},
 </annotation></semantics></math></p>
 <p>where
-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>
-is the supplied <code>var</code> assay,
 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>G</mi><annotation encoding="application/x-tex">G</annotation></semantics></math>
-is the subject random-effect covariance, and <code>vc_resid</code> is
-additional observation-level heterogeneity not explained by the reported
-sampling variance. The supplied variances are treated as known: they are
-not multiplied by a fitted calibration factor.</p>
-<p>This is the same covariance contract accepted by <a href="https://wviechtb.github.io/metafor/reference/rma.mv.html" class="external-link"><code>metafor::rma.mv()</code></a>
-when <code>V</code> contains the known sampling variances and random
-effects represent the subject and observation-level heterogeneity. It is
-not equivalent to passing <code>weights = 1 / var</code> to
-<code><a href="https://rdrr.io/pkg/lme4/man/lmer.html" class="external-link">lme4::lmer()</a></code>: in <code>lmer()</code>, the inverse weights
-are still multiplied by an estimated common residual scale.</p>
-<p>The next example makes the variance contract part of the
-data-generating process. Subjects have different first-level standard
-errors, visits differ slightly in precision, and every observation also
-contains residual variation with variance 0.0064 that is not included in
-<code>var</code>.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">rm_df_knownvar</span> <span class="op">&lt;-</span> <span class="va">rm_df</span></span>
-<span><span class="va">subject_se</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.02</span>, <span class="fl">0.03</span>, <span class="fl">0.05</span>, <span class="fl">0.07</span>, <span class="fl">0.09</span>, <span class="fl">0.12</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">subject_se</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">subjects</span></span>
-<span><span class="va">visit_precision_factor</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>pre <span class="op">=</span> <span class="fl">1.15</span>, mid <span class="op">=</span> <span class="fl">0.85</span>, post <span class="op">=</span> <span class="fl">1.00</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">var</span> <span class="op">&lt;-</span> <span class="op">(</span></span>
-<span>  <span class="va">subject_se</span><span class="op">[</span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">subject</span><span class="op">]</span> <span class="op">*</span></span>
-<span>    <span class="va">visit_precision_factor</span><span class="op">[</span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">contrast</span><span class="op">]</span></span>
-<span><span class="op">)</span><span class="op">^</span><span class="fl">2</span></span>
-<span></span>
-<span><span class="va">true_extra_residual_var</span> <span class="op">&lt;-</span> <span class="fl">0.0064</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">11</span><span class="op">)</span></span>
-<span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">beta</span> <span class="op">&lt;-</span> <span class="va">rm_signal</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">$</span><span class="va">var</span><span class="op">)</span><span class="op">)</span> <span class="op">+</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span><span class="op">)</span>, sd <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="va">true_extra_residual_var</span><span class="op">)</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">g_knownvar_unweighted</span> <span class="op">&lt;-</span></span>
-<span>  <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+holds absolute random-effect variances (<code>vc_intercept</code>,
+<code>vc_slope</code>) and <code>vc_resid</code> captures
+observation-level heterogeneity beyond the supplied sampling variance.
+This matches the covariance contract of <a href="https://wviechtb.github.io/metafor/reference/rma.mv.html" class="external-link"><code>metafor::rma.mv()</code></a>
+with known <code>V</code>—it is <strong>not</strong> equivalent to
+<code>lme4::lmer(..., weights = 1 / var)</code>, which still rescales
+the weights by an estimated common factor.</p>
+<p>To see the difference, suppose subject first-level standard errors
+span a 6-fold range (<code>0.02</code> to <code>0.12</code>, scaled
+slightly by visit) on top of an extra residual variance of
+<code>0.0064</code>. Both reducers run on the exact same
+<code>rm_df_knownvar</code> table:</p>
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">g_knownvar_unweighted</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df_knownvar</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
 <span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
 <span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>      slope <span class="op">=</span> <span class="st">"time"</span>,</span>
-<span>      covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
-<span>      fit <span class="op">=</span> <span class="st">"REML"</span>,</span>
-<span>      theta_mode <span class="op">=</span> <span class="st">"voxelwise"</span></span>
+<span>      slope <span class="op">=</span> <span class="st">"time"</span>, covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
+<span>      fit <span class="op">=</span> <span class="st">"REML"</span>, theta_mode <span class="op">=</span> <span class="st">"voxelwise"</span></span>
 <span>    <span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
@@ -568,35 +356,18 @@ contains residual variation with variance 0.0064 that is not included in
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1_knownvar"</span>,</span>
 <span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
-<span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>      slope <span class="op">=</span> <span class="st">"time"</span>,</span>
-<span>      covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
-<span>      fit <span class="op">=</span> <span class="st">"REML"</span></span>
-<span>    <span class="op">)</span></span>
+<span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>slope <span class="op">=</span> <span class="st">"time"</span>, covariance <span class="op">=</span> <span class="st">"diag"</span>, fit <span class="op">=</span> <span class="st">"REML"</span><span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">uw</span> <span class="op">&lt;-</span> <span class="va">g_knownvar_unweighted</span></span>
-<span><span class="va">kv</span> <span class="op">&lt;-</span> <span class="va">g_knownvar</span></span>
-<span><span class="va">knownvar_compare</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">kv</span><span class="op">)</span>,</span>
-<span>  unweighted_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">uw</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  knownvar_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  unweighted_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">uw</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  knownvar_se <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  mean_sampling_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"sampling_var_mean"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  fitted_extra_residual_var <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">kv</span>, <span class="st">"vc_resid"</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="op">)</span></span>
-<span></span>
-<span><span class="co"># One row per quantity, one column per ROI.</span></span>
-<span><span class="va">kv_table</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/t.html" class="external-link">t</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">as.matrix</a></span><span class="op">(</span><span class="va">knownvar_compare</span><span class="op">[</span><span class="op">-</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">colnames</a></span><span class="op">(</span><span class="va">kv_table</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">knownvar_compare</span><span class="op">$</span><span class="va">sample</span></span>
-<span><span class="fu"><a href="https://rdrr.io/r/base/colnames.html" class="external-link">rownames</a></span><span class="op">(</span><span class="va">kv_table</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span></span>
-<span>  <span class="st">"Time slope, unweighted"</span>, <span class="st">"Time slope, known variance"</span>,</span>
-<span>  <span class="st">"SE of slope, unweighted"</span>, <span class="st">"SE of slope, known variance"</span>,</span>
-<span>  <span class="st">"Mean sampling variance"</span>, <span class="st">"Fitted extra residual variance"</span></span>
-<span><span class="op">)</span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span><span class="va">kv_table</span>, digits <span class="op">=</span> <span class="fl">4</span><span class="op">)</span></span></code></pre></div>
+<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<img src="repeated-measures-lmm_files/figure-html/knownvar-plot-1.png" class="r-plt" alt="Dot-and-interval plot comparing unweighted and known-variance time-slope estimates with plus-or-minus 1 SE for ROI_1 and ROI_2. ROI_1 shifts from 0.454 plus-or-minus 0.044 unweighted to 0.442 plus-or-minus 0.036 known-variance. ROI_2 shifts from 0.723 plus-or-minus 0.067 unweighted to 0.709 plus-or-minus 0.065 known-variance." width="100%"><p class="caption">
+Unweighted versus known-variance time-slope estimates (±1 SE) on the
+same heterogeneous-precision data (subject first-level SEs from 0.02 to
+0.12). Down-weighting noisier observations narrows the ROI_1 interval
+from 0.044 to 0.036 and pulls both estimates closer to their simulated
+slopes (grey crosses at 0.45 and 0.70).
+</p>
+</div>
 <table class="table">
 <thead><tr class="header">
 <th align="left"></th>
@@ -605,99 +376,66 @@ contains residual variation with variance 0.0064 that is not included in
 </tr></thead>
 <tbody>
 <tr class="odd">
-<td align="left">Time slope, unweighted</td>
-<td align="right">0.4543</td>
-<td align="right">0.7234</td>
-</tr>
-<tr class="even">
-<td align="left">Time slope, known variance</td>
-<td align="right">0.4416</td>
-<td align="right">0.7089</td>
-</tr>
-<tr class="odd">
-<td align="left">SE of slope, unweighted</td>
-<td align="right">0.0443</td>
-<td align="right">0.0666</td>
-</tr>
-<tr class="even">
-<td align="left">SE of slope, known variance</td>
-<td align="right">0.0361</td>
-<td align="right">0.0645</td>
-</tr>
-<tr class="odd">
-<td align="left">Mean sampling variance</td>
+<td align="left">Mean supplied sampling variance
+(sampling_var_mean)</td>
 <td align="right">0.0053</td>
 <td align="right">0.0053</td>
 </tr>
 <tr class="even">
-<td align="left">Fitted extra residual variance</td>
+<td align="left">Fitted extra residual variance (vc_resid)</td>
 <td align="right">0.0032</td>
 <td align="right">0.0062</td>
 </tr>
 </tbody>
 </table>
-<p>Both fits use exactly the same effect estimates. Their coefficients
-and standard errors differ because the known-variance fit recognizes
-that some observations are measured less precisely. The fitted extra
-residual variance (the <code>vc_resid</code> assay) estimates the
-simulated 0.0064 component; with a data set this small it need not
-recover that value exactly. A near-zero estimate in real data can mean
-either that the reported sampling variances explain the remaining
-observation-level variation or that the component is weakly
-identified.</p>
-<p>There are two important limits. First, <code>var</code> must contain
-strictly positive sampling variances on the squared scale of
-<code>beta</code>; if the input supplies a standard error, square it
-during ingestion or map it to <code>se</code> so that
-<code>fmrigds</code> can derive <code>var</code>. Second, this version
-assumes the sampling-error covariance is diagonal. Contrasts estimated
-from the same first-level GLM can have correlated errors. Marginal
-variance maps alone cannot recover that covariance, so do not interpret
-the diagonal model as a full solution for dependent first-level
-contrasts.</p>
-<p>Because the variances are treated as known, their accuracy now
-matters directly. A variance biased downward gives that observation too
-much precision; <code>vc_resid</code> can absorb general excess
-heterogeneity but cannot repair an observation-specific miscalibration.
-Inspect the distribution and provenance of <code>var</code>, and use
-sensitivity analyses when first-level noise modeling is doubtful.</p>
-<p>That distinction matters in fMRI. Under a correctly specified mean
-model with mean-zero errors unrelated to the regressors, ordinary least
-squares coefficients need not be biased merely because residuals are
-positively autocorrelated, but an IID variance calculation generally
-overstates the effective information and can make standard errors too
-small. Prewhitening choices can materially change first-level
-uncertainty and, in some settings, the resulting activation estimates.
-See <a href="https://ora.ox.ac.uk/objects/uuid%3Ae26cdb91-02a9-4252-b2f6-cc57a8e25844" class="external-link">Woolrich
-et al. (2001)</a> and the multi-package evaluation by <a href="https://www.nature.com/articles/s41467-019-09230-w" class="external-link">Olszowy et
-al. (2019)</a>.</p>
-<p>Before treating a beta map as a comparable response, record how it
-was made: the first-level design and contrast, effect scaling, temporal
-autocorrelation model and prewhitening, censoring or nuisance
-regression, residual degrees of freedom, and any transformations. If
-first-level sampling variances need to enter the group model, use a
-<code>*_knownvar</code> method and audit the variance model; the
-unweighted methods are not measurement-error or inverse-variance
-meta-analytic LMMs. For the distinction between ordinary and
-precision-weighted two-stage group analysis, see <a href="https://doi.org/10.1016/j.neuroimage.2009.05.034" class="external-link">Mumford and
-Nichols (2009)</a> and <a href="https://doi.org/10.1016/j.neuroimage.2011.12.060" class="external-link">Chen et
-al. (2012)</a>.</p>
+<p>In both ROIs, <code>vc_resid</code> estimates the extra
+<code>0.0064</code> residual variance left unexplained by the reported
+sampling variances (with six subjects it will not hit
+<code>0.0064</code> exactly; a near-zero estimate in real data means
+either that <code>var</code> already accounts for observation-level
+noise or that <code>vc_resid</code> is weakly identified).</p>
+<blockquote>
+<p><strong>Audit first-level variances before trusting
+<code>*_knownvar</code>.</strong></p>
+<ul>
+<li>
+<strong>Scale &amp; positivity:</strong> <code>var</code> must be
+strictly positive on the squared scale of <code>beta</code> (or supply
+<code>se</code> so <code>fmrigds</code> squares it).</li>
+<li>
+<strong>Diagonal assumption:</strong> This version assumes
+uncorrelated sampling errors across repeats. Contrasts from the same
+first-level GLM can share correlated estimation error that marginal
+variance maps cannot recover.</li>
+<li>
+<strong>Prewhitening &amp; provenance:</strong> Under temporal
+autocorrelation, an IID first-level variance understates uncertainty and
+gives observations too much weight—<code>vc_resid</code> absorbs general
+excess heterogeneity but cannot fix an observation-specific
+miscalibration. Document the first-level design, scaling, prewhitening,
+censoring, and residual df (see <a href="https://ora.ox.ac.uk/objects/uuid%3Ae26cdb91-02a9-4252-b2f6-cc57a8e25844" class="external-link">Woolrich
+et al., 2001</a>; <a href="https://www.nature.com/articles/s41467-019-09230-w" class="external-link">Olszowy et
+al., 2019</a>; and for two-stage precision weighting, <a href="https://doi.org/10.1016/j.neuroimage.2009.05.034" class="external-link">Mumford &amp;
+Nichols, 2009</a> and <a href="https://doi.org/10.1016/j.neuroimage.2011.12.060" class="external-link">Chen et al.,
+2012</a>).</li>
+</ul>
+</blockquote>
+</div>
 </div>
 <div class="section level2">
-<h2 id="should-variance-components-be-pooled-or-fitted-voxelwise">Should variance components be pooled or fitted voxelwise?<a class="anchor" aria-label="anchor" href="#should-variance-components-be-pooled-or-fitted-voxelwise"></a>
+<h2 id="pooled-vs--voxelwise-variance-ratios-theta_mode">Pooled vs. voxelwise variance ratios (<code>theta_mode</code>)<a class="anchor" aria-label="anchor" href="#pooled-vs--voxelwise-variance-ratios-theta_mode"></a>
 </h2>
-<p>This choice currently applies to the unweighted reducers. The
-known-variance reducers are voxelwise only: sharing an absolute
-random-effect covariance across voxels would usually be scientifically
-indefensible, while sharing a relative covariance requires an explicit
-cross-voxel scaling rule that is not yet part of the API.</p>
-<p>The choice is a bias–variance tradeoff, not just a speed switch. In
-pooled mode, all complete samples contribute to one profile-likelihood
-estimate of the <strong>relative</strong> covariance λ. Each sample
-still gets its own residual variance <code>sigma2</code>, so its
-absolute <code>vc_intercept</code> and <code>vc_slope</code> may differ.
-In voxelwise mode, both the relative covariance and the residual scale
-are estimated separately for every sample.</p>
+<p>For the <strong>unweighted</strong> reducers (<code>lmm:ri</code> and
+<code>lmm:ri_slope1</code>), <code>theta_mode</code> controls whether
+the <strong>relative</strong> variance ratios
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi><annotation encoding="application/x-tex">\lambda</annotation></semantics></math>
+are shared across samples (<code>"pooled"</code>) or estimated
+separately per sample (<code>"voxelwise"</code>). Each sample always
+retains its own residual variance <code>sigma2</code>, so absolute
+<code>vc_intercept</code> and <code>vc_slope</code> still vary across
+samples in pooled mode. (<code>*_knownvar</code> reducers are voxelwise
+only because absolute random-effect variances are not safely shared
+across voxels.)</p>
 <table class="table">
 <colgroup>
 <col width="33%">
@@ -712,45 +450,35 @@ are estimated separately for every sample.</p>
 <tbody>
 <tr class="odd">
 <td>What is shared?</td>
-<td>Random-effect-to-residual variance ratios, and the intercept–slope
-correlation for <code>covariance = "full"</code>
-</td>
+<td>Relative ratios
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi><annotation encoding="application/x-tex">\lambda</annotation></semantics></math>
+(and intercept–slope correlation if
+<code>covariance = "full"</code>)</td>
 <td>Nothing beyond the fixed/random design</td>
 </tr>
 <tr class="even">
-<td>Main advantage</td>
-<td>More stable covariance shape and much less optimization</td>
-<td>Allows genuine spatial or ROI heterogeneity in covariance shape</td>
+<td>Main strength</td>
+<td>More stable covariance shape; far less optimization</td>
+<td>Preserves genuine ROI/regional heterogeneity in slope variance</td>
 </tr>
 <tr class="odd">
 <td>Main risk</td>
-<td>A common shape can misrepresent regions with different longitudinal
-variability</td>
-<td>Noisy or boundary variance estimates with small samples; spatially
-speckled component maps</td>
+<td>Misspecifies regions with different longitudinal variability</td>
+<td>Noisy or boundary estimates with small <em>N</em>
+</td>
 </tr>
 <tr class="even">
-<td>Effect on fixed effects</td>
-<td>Shared covariance determines the within-subject GLS weighting</td>
-<td>Sample-specific covariance gives sample-specific GLS weighting</td>
-</tr>
-<tr class="odd">
-<td>Sensible starting point</td>
-<td>Whole-brain data with few repeats, or when covariance heterogeneity
-is not the scientific target</td>
-<td>A modest number of ROIs, stronger replication, or a planned
-sensitivity analysis</td>
+<td>Sensible default</td>
+<td>Whole-brain maps with few repeats</td>
+<td>Small ROI sets, stronger replication, or sensitivity checks</td>
 </tr>
 </tbody>
 </table>
-<p>Pooled mode is not spatial smoothing and does not shrink voxelwise
-estimates toward a mean; it fits one common covariance shape by summing
-profile-likelihood contributions across samples. It also does not model
-spatial correlation among samples. A large set of highly correlated
-voxels therefore supplies less independent information than its voxel
-count suggests, and a common λ can be a poor description when tissue
-classes or regions have genuinely different variance ratios.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<p>Pooled mode sums profile-likelihood contributions across complete
+samples; it is <strong>not</strong> spatial smoothing, does not shrink
+toward a prior mean, and does not model spatial correlation among
+neighboring voxels.</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_pooled</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
@@ -762,95 +490,39 @@ classes or regions have genuinely different variance ratios.</p>
 <span>      theta_mode <span class="op">=</span> <span class="st">"pooled"</span></span>
 <span>    <span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
-<span></span>
-<span><span class="va">theta_compare</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>  sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">g_rm</span><span class="op">)</span>,</span>
-<span>  pooled_lambda_slope <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_pooled</span>, <span class="st">"lambda_slope"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  voxelwise_lambda_slope <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"lambda_slope"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  pooled_vc_slope <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_pooled</span>, <span class="st">"vc_slope"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  voxelwise_vc_slope <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"vc_slope"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  pooled_se_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_pooled</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  voxelwise_se_time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_rm</span>, <span class="st">"se_coef:time"</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>  stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
-<span><span class="op">)</span></span></code></pre></div>
-<table class="table">
-<thead><tr class="header">
-<th align="left">Quantity</th>
-<th align="left">ROI</th>
-<th align="right">Pooled</th>
-<th align="right">Voxelwise</th>
-</tr></thead>
-<tbody>
-<tr class="odd">
-<td align="left">Slope ratio λ</td>
-<td align="left">ROI_1</td>
-<td align="right">2.44</td>
-<td align="right">0.0221</td>
-</tr>
-<tr class="even">
-<td align="left"></td>
-<td align="left">ROI_2</td>
-<td align="right">2.44</td>
-<td align="right">5.49</td>
-</tr>
-<tr class="odd">
-<td align="left">Slope variance</td>
-<td align="left">ROI_1</td>
-<td align="right">0.00280</td>
-<td align="right">0.0000284</td>
-</tr>
-<tr class="even">
-<td align="left"></td>
-<td align="left">ROI_2</td>
-<td align="right">0.0126</td>
-<td align="right">0.0251</td>
-</tr>
-<tr class="odd">
-<td align="left">SE of time slope</td>
-<td align="left">ROI_1</td>
-<td align="right">0.0237</td>
-<td align="right">0.0106</td>
-</tr>
-<tr class="even">
-<td align="left"></td>
-<td align="left">ROI_2</td>
-<td align="right">0.0503</td>
-<td align="right">0.0676</td>
-</tr>
-</tbody>
-</table>
-<p>The pooled λ is identical across ROIs by construction. The absolute
-pooled slope variance need not be identical because it is the shared λ
-multiplied by each ROI’s residual variance. Differences between the
-pooled and voxelwise standard errors show the inferential consequence of
-the choice: the fitted covariance changes the GLS standard error, not
-merely a diagnostic variance map. With only six subjects, the voxelwise
-covariance estimates in this toy example should be read as a sensitivity
-demonstration, not as trustworthy ROI-specific biology.</p>
-<p>Pooling also needs less optimization. In a hidden benchmark with 24
-ROIs and 10 subjects (see the vignette source), pooled fitting was
-roughly an order of magnitude faster than voxelwise fitting on the
-machine that built this page. Timings depend on the machine and the
-number of samples.</p>
-<p>Runtime is a practical reason to pool, but not a statistical
-justification. For a real analysis, start from the covariance assumption
-you can defend and then inspect sensitivity: compare coefficient and
-standard-error maps, the distribution of <code>lambda_*</code>, and the
-frequency of near-boundary components. The current
-<code>converged</code> assay distinguishes an available numerical fit
-from an unavailable one; it is not a rich optimizer-diagnostic code. A
-large change in scientific conclusions is evidence that the
-random-effects structure is consequential; it is not evidence that the
-more favorable mode is correct.</p>
+<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<div class="figure">
+<img src="repeated-measures-lmm_files/figure-html/theta-mode-plot-1.png" class="r-plt" alt="Two-panel dumbbell plot comparing pooled and voxelwise fits for ROI_1 and ROI_2. Left panel shows slope ratio lambda_slope: voxelwise estimates are 0.022 for ROI_1 and 5.49 for ROI_2, while pooled forces both to 2.44. Right panel shows SE of time slope: ROI_1 increases from 0.011 voxelwise to 0.024 pooled, whereas ROI_2 decreases from 0.068 voxelwise to 0.050 pooled." width="100%"><p class="caption">
+Effect of pooling variance ratios across two heterogeneous ROIs. Pooled
+mode forces both ROIs onto one shared slope ratio (dashed line at 2.44),
+which inflates the time-slope SE for ROI_1 (0.011 to 0.024) and shrinks
+it for ROI_2 (0.068 to 0.050).
+</p>
+</div>
+<p>Notice the inferential consequence: pooling is not merely
+cosmetic—forcing a common
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi><annotation encoding="application/x-tex">\lambda</annotation></semantics></math>
+shifts the GLS standard errors in opposite directions for the two ROIs.
+With only six subjects, treat voxelwise variance estimates in this toy
+data set as a sensitivity demonstration rather than definitive ROI
+biology.</p>
+<p>In a hidden 24-ROI, 10-subject benchmark in this vignette’s source,
+pooled fitting was roughly an order of magnitude faster than voxelwise
+fitting. Runtime is a practical reason to pool, not a statistical
+justification: start from the covariance assumption you can defend and
+compare coefficient maps, standard errors, <code>lambda_*</code>
+distributions, and boundary rates (<code>converged</code> indicates
+whether a numerical fit succeeded, not optimizer diagnostics).</p>
 </div>
 <div class="section level2">
-<h2 id="what-if-your-repeated-measure-metadata-is-already-separate">What if your repeated-measure metadata is already separate?<a class="anchor" aria-label="anchor" href="#what-if-your-repeated-measure-metadata-is-already-separate"></a>
+<h2 id="common-variations">Common variations<a class="anchor" aria-label="anchor" href="#common-variations"></a>
 </h2>
-<p>If your <code>time</code>, visit order, or other repeated-measure
-annotations already live outside the long table, attach them explicitly
-with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</a></code>.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="section level3">
+<h3 id="attaching-contrast-metadata-separately">Attaching contrast metadata separately<a class="anchor" aria-label="anchor" href="#attaching-contrast-metadata-separately"></a>
+</h3>
+<p>When visit times or condition covariates live in a separate data
+frame, attach them with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</a></code>:</p>
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">contrast_df</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>time <span class="op">=</span> <span class="va">time</span>, row.names <span class="op">=</span> <span class="va">visits</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">g_attached</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"sample"</span>, <span class="st">"subject"</span>, <span class="st">"contrast"</span>, <span class="st">"beta"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span> <span class="op">|&gt;</span></span>
@@ -859,59 +531,29 @@ with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri_slope1"</span>,</span>
 <span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
 <span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>      slope <span class="op">=</span> <span class="st">"time"</span>,</span>
-<span>      covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
-<span>      fit <span class="op">=</span> <span class="st">"REML"</span>,</span>
-<span>      theta_mode <span class="op">=</span> <span class="st">"pooled"</span></span>
+<span>      slope <span class="op">=</span> <span class="st">"time"</span>, covariance <span class="op">=</span> <span class="st">"diag"</span>,</span>
+<span>      fit <span class="op">=</span> <span class="st">"REML"</span>, theta_mode <span class="op">=</span> <span class="st">"pooled"</span></span>
 <span>    <span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>    sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">g_attached</span><span class="op">)</span>,</span>
-<span>    time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_attached</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
-<span>    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
-<span>  <span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>, col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Time slope"</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
-<table class="table">
-<thead><tr class="header">
-<th align="left">ROI</th>
-<th align="right">Time slope</th>
-</tr></thead>
-<tbody>
-<tr class="odd">
-<td align="left">ROI_1</td>
-<td align="right">0.450</td>
-</tr>
-<tr class="even">
-<td align="left">ROI_2</td>
-<td align="right">0.703</td>
-</tr>
-</tbody>
-</table>
-<p>If you only need a random intercept, use
-<code>method = "lmm:ri"</code> instead:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
+<p>This produces identical estimates to
+<code>contrast_data_cols = "time"</code> (maximum difference
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><msup><mn>10</mn><mrow><mi>−</mi><mn>10</mn></mrow></msup></mrow><annotation encoding="application/x-tex">&lt; 10^{-10}</annotation></semantics></math>).</p>
+</div>
+<div class="section level3">
+<h3 id="random-intercept-only-lmmri">Random intercept only (<code>lmm:ri</code>)<a class="anchor" aria-label="anchor" href="#random-intercept-only-lmmri"></a>
+</h3>
+<p>When subjects differ in baseline level but share a common slope, drop
+the random slope and use <code>method = "lmm:ri"</code> (or
+<code>"lmm:ri_knownvar"</code>):</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">g_ri</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/gds.html">gds</a></span><span class="op">(</span><span class="va">rm_df</span>, contrast_data_cols <span class="op">=</span> <span class="st">"time"</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="../reference/reduce.html">reduce</a></span><span class="op">(</span></span>
 <span>    method <span class="op">=</span> <span class="st">"lmm:ri"</span>,</span>
 <span>    formula <span class="op">=</span> <span class="op">~</span> <span class="va">time</span>,</span>
 <span>    options <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>fit <span class="op">=</span> <span class="st">"REML"</span>, theta_mode <span class="op">=</span> <span class="st">"pooled"</span><span class="op">)</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span>
-<span></span>
-<span><span class="fu">knitr</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/knitr/man/kable.html" class="external-link">kable</a></span><span class="op">(</span></span>
-<span>  <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span>
-<span>    sample <span class="op">=</span> <span class="fu"><a href="../reference/sample_labels.html">sample_labels</a></span><span class="op">(</span><span class="va">g_ri</span><span class="op">)</span>,</span>
-<span>    time <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_ri</span>, <span class="st">"coef:time"</span><span class="op">)</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
-<span>    lambda <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">as.numeric</a></span><span class="op">(</span><span class="fu"><a href="../reference/assay.html">assay</a></span><span class="op">(</span><span class="va">g_ri</span>, <span class="st">"lambda"</span><span class="op">)</span><span class="op">)</span>, <span class="fl">3</span><span class="op">)</span>,</span>
-<span>    stringsAsFactors <span class="op">=</span> <span class="cn">FALSE</span></span>
-<span>  <span class="op">)</span>,</span>
-<span>  row.names <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  col.names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"ROI"</span>, <span class="st">"Time slope"</span>, <span class="st">"Intercept ratio λ"</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
+<span>  <span class="fu"><a href="../reference/compute.html">compute</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <table class="table">
 <thead><tr class="header">
 <th align="left">ROI</th>
@@ -932,54 +574,143 @@ with <code><a href="../reference/with_contrast_data.html">with_contrast_data()</
 </tbody>
 </table>
 </div>
+</div>
 <div class="section level2">
-<h2 id="what-is-supported-and-what-is-intentionally-out-of-scope">What is supported, and what is intentionally out of scope?<a class="anchor" aria-label="anchor" href="#what-is-supported-and-what-is-intentionally-out-of-scope"></a>
+<h2 id="model-specification-estimation-and-scope">Model specification, estimation, and scope<a class="anchor" aria-label="anchor" href="#model-specification-estimation-and-scope"></a>
 </h2>
-<p>The repeated-measures LMM reducers are deliberately narrower than
-<code>lmer()</code>:</p>
+<div class="section level3">
+<h3 id="conditional-mean-and-covariance">Conditional mean and covariance<a class="anchor" aria-label="anchor" href="#conditional-mean-and-covariance"></a>
+</h3>
+<p>For sample
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math>,
+subject
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math>,
+and repeated-measure level
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>,
+the random intercept plus slope reducers fit</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub><mo>=</mo><msubsup><mi>x</mi><mrow><mi>i</mi><mi>r</mi></mrow><mi>𝖳</mi></msubsup><msub><mi>β</mi><mi>v</mi></msub><mo>+</mo><msub><mi>b</mi><mrow><mn>0</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>+</mo><msub><mi>t</mi><mi>r</mi></msub><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>+</mo><msub><mi>ϵ</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub><mo>,</mo></mrow><annotation encoding="application/x-tex">
+y_{vir} = x_{ir}^{\mathsf T}\beta_v + b_{0iv} + t_r b_{1iv} + \epsilon_{vir},
+</annotation></semantics></math></p>
+<p>where
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mrow><mi>i</mi><mi>r</mi></mrow></msub><annotation encoding="application/x-tex">x_{ir}</annotation></semantics></math>
+is built from <code>formula</code> and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mi>r</mi></msub><annotation encoding="application/x-tex">t_r</annotation></semantics></math>
+is the numeric variable named by <code>options$slope</code>
+(<code>lmm:ri</code> drops
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><annotation encoding="application/x-tex">b_{1iv}</annotation></semantics></math>).
+Centering
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mi>r</mi></msub><annotation encoding="application/x-tex">t_r</annotation></semantics></math>
+before ingestion makes the random intercept refer to a meaningful
+reference point and stabilizes intercept–slope covariance.</p>
 <ul>
-<li>one grouping factor only</li>
-<li>Gaussian outcomes only</li>
-<li>shared observation layout across all samples</li>
-<li>random intercept only or random intercept plus one slope, each
-available as an unweighted method or a <code>*_knownvar</code>
-method</li>
-<li>unweighted methods estimate one residual variance per sample and
-ignore observation-level precision</li>
-<li>known-variance methods add <code>diag(var)</code> to the marginal
-covariance and estimate additional residual heterogeneity; they
-currently assume diagonal sampling covariance and voxelwise variance
-components</li>
-<li>complete observations within a sample; a non-finite
-subject-by-repeat value makes that sample’s model outputs
-unavailable</li>
-<li>plug-in GLS inference with residual degrees of freedom, without
-Satterthwaite or Kenward–Roger correction</li>
-<li>no crossed random effects</li>
-<li>no general random-effects formula grammar</li>
-<li>no spatial covariance model or spatial regularization of voxelwise
-variance components</li>
+<li>
+<strong>Unweighted (<code>lmm:ri</code>,
+<code>lmm:ri_slope1</code>):</strong>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>b</mi><mrow><mn>0</mn><mi>i</mi><mi>v</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mn>1</mn><mi>i</mi><mi>v</mi></mrow></msub><msup><mo stretchy="false" form="postfix">)</mo><mi>𝖳</mi></msup><mo>∼</mo><mi>N</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><msubsup><mi>σ</mi><mi>v</mi><mn>2</mn></msubsup><msub><mi mathvariant="normal">Λ</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(b_{0iv}, b_{1iv})^{\mathsf T} \sim N(0, \sigma_v^2 \Lambda_v)</annotation></semantics></math>
+and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ϵ</mi><mrow><mi>v</mi><mi>i</mi><mi>r</mi></mrow></msub><mo>∼</mo><mi>N</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo>,</mo><msubsup><mi>σ</mi><mi>v</mi><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\epsilon_{vir} \sim N(0, \sigma_v^2)</annotation></semantics></math>.
+Relative variance ratios live in <code>lambda_*</code> (or
+<code>lambda</code> for <code>lmm:ri</code>); absolute components
+<code>vc_intercept</code> and <code>vc_slope</code> equal
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><mo>×</mo><msubsup><mi>σ</mi><mi>v</mi><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">\lambda \times \sigma_v^2</annotation></semantics></math>.</li>
+<li>
+<strong>Known-variance (<code>*_knownvar</code>):</strong>
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mi>v</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">diag</mi><mo>⁡</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>d</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msubsup><mi>σ</mi><mrow><mtext mathvariant="normal">resid</mtext><mo>,</mo><mi>v</mi></mrow><mn>2</mn></msubsup><mi>I</mi><mo>+</mo><mi>Z</mi><msub><mi>G</mi><mi>v</mi></msub><msup><mi>Z</mi><mi>𝖳</mi></msup></mrow><annotation encoding="application/x-tex">V_v = \operatorname{diag}(d_v) + \sigma_{\text{resid},v}^2 I + ZG_vZ^{\mathsf T}</annotation></semantics></math>.
+Because
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>v</mi></msub><annotation encoding="application/x-tex">d_v</annotation></semantics></math>
+fixes an absolute scale, these reducers report
+<code>vc_intercept</code>, <code>vc_slope</code>, and
+<code>vc_resid</code> (no relative <code>lambda_*</code>).</li>
+<li>
+<strong>Covariance structure:</strong>
+<code>covariance = "diag"</code> fixes intercept–slope covariance to
+zero; <code>covariance = "full"</code> estimates it via a Cholesky
+factor and adds <code>corr_intercept_slope</code> (best reserved for
+larger <em>N</em> and more repeats).</li>
 </ul>
-<p>That restriction is the point: it lets <code>fmrigds</code> reuse one
-design across many responses and produce a whole-brain or whole-ROI
-result with one call to <code><a href="../reference/reduce.html">reduce()</a></code>. It also defines the
-boundary of the scientific claim: the reducer models dependence among
-repeated effect estimates from the same subject. The known-variance
-variants additionally model reported marginal sampling uncertainty, but
-none of these reducers models dependence between neighboring samples or
-sampling-error covariance between contrasts.</p>
+</div>
+<div class="section level3">
+<h3 id="how-estimation-and-inference-work">How estimation and inference work<a class="anchor" aria-label="anchor" href="#how-estimation-and-inference-work"></a>
+</h3>
+<p>All four reducers build one shared fixed-effects matrix and one
+shared random-effects design across samples, integrate out the subject
+random effects from the Gaussian marginal likelihood (no subject-level
+BLUPs are returned), and optimize variance parameters by
+<strong>REML</strong> (default, accounting for fixed-effect df) or
+<strong>ML</strong> (for comparing different fixed-effects formulas on
+the same data). Fixed effects are then solved by generalized least
+squares conditional on the fitted covariance.</p>
+<blockquote>
+<p><strong>Inference limits:</strong> Reported <code>se_coef:*</code>
+are plug-in GLS standard errors, and <code>p_coef:*</code> use
+<code>n_observations - n_fixed_effects</code> residual df without
+Satterthwaite or Kenward–Roger adjustments and without multiple-testing
+correction across samples. With few subjects or weakly identified random
+slopes, treat <code>p_coef:*</code> as an approximate screening summary
+rather than small-sample-calibrated inference.</p>
+</blockquote>
+</div>
+<div class="section level3">
+<h3 id="supported-vs--intentionally-out-of-scope">Supported vs. intentionally out of scope<a class="anchor" aria-label="anchor" href="#supported-vs--intentionally-out-of-scope"></a>
+</h3>
+<p>The restricted design lets <code>fmrigds</code> reuse one design
+matrix across thousands of voxels or ROIs in a single
+<code><a href="../reference/reduce.html">reduce()</a></code> call, while keeping the scientific claim
+explicit:</p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th>Supported</th>
+<th>Intentionally out of scope</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>One subject grouping factor; Gaussian outcomes; shared layout across
+samples</td>
+<td>Crossed random effects or general <code>lme4</code> formula
+grammar</td>
+</tr>
+<tr class="even">
+<td>Random intercept (<code>lmm:ri*</code>) or intercept + one slope
+(<code>lmm:ri_slope1*</code>), unweighted or
+<code>*_knownvar</code>
+</td>
+<td>Spatial covariance models or spatial regularization of voxelwise
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>λ</mi><annotation encoding="application/x-tex">\lambda</annotation></semantics></math>
+</td>
+</tr>
+<tr class="odd">
+<td>Diagonal known sampling variance <code>diag(var)</code> + extra
+residual heterogeneity <code>vc_resid</code>
+</td>
+<td>Off-diagonal sampling-error covariance between contrasts from the
+same GLM</td>
+</tr>
+<tr class="even">
+<td>Complete observations per sample (non-finite entries mark that
+sample unavailable)</td>
+<td>Satterthwaite / Kenward–Roger df or subject-level BLUPs</td>
+</tr>
+</tbody>
+</table>
+</div>
 </div>
 <div class="section level2">
 <h2 id="where-do-you-go-next">Where do you go next?<a class="anchor" aria-label="anchor" href="#where-do-you-go-next"></a>
 </h2>
 <ul>
-<li>See <code><a href="../reference/reduce.html">?reduce</a></code> for the reducer contract and options.</li>
-<li>See <code><a href="../reference/with_contrast_data.html">?with_contrast_data</a></code> if your repeated-measure
-metadata is already separate from the long table.</li>
-<li>See <code>inst/examples/fmrigds_lmm_benchmark.R</code> for a
-benchmark harness that compares pooled and voxelwise theta modes.</li>
-<li>See <code>inst/examples/fmrigds_lmm_knownvar_benchmark.R</code> for
-a benchmark of the variance-aware random-slope reducer.</li>
+<li>
+<code><a href="../reference/reduce.html">?reduce</a></code> for the full reducer contract and options.</li>
+<li>
+<code><a href="../reference/with_contrast_data.html">?with_contrast_data</a></code> when repeated-measure metadata
+lives outside the long table.</li>
+<li>
+<code>inst/examples/fmrigds_lmm_benchmark.R</code> and
+<code>inst/examples/fmrigds_lmm_knownvar_benchmark.R</code> for timing
+harnesses.</li>
 </ul>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
