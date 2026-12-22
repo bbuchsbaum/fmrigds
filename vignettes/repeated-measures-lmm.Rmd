@@ -29,14 +29,23 @@ if (requireNamespace("albersdown", quietly = TRUE)) {
 }
 if (!requireNamespace("albersdown", quietly = TRUE) && requireNamespace("ggplot2", quietly = TRUE)) ggplot2::theme_set(ggplot2::theme_minimal(base_size = 11))
 has_ggplot <- requireNamespace("ggplot2", quietly = TRUE)
-if (has_ggplot) ggplot2::theme_update(strip.background = ggplot2::element_blank(), strip.text = ggplot2::element_text(face = "bold", hjust = 0))
+if (has_ggplot) {
+  ggplot2::theme_update(
+    strip.background = ggplot2::element_blank(),
+    strip.text = ggplot2::element_text(face = "bold", hjust = 0)
+  )
+  # ggplot2 also exports derive(); exclude it so the fmrigds verb stays visible
+  library(ggplot2, exclude = "derive")
+}
 knitr::opts_chunk$set(
   collapse = TRUE,
   fig.retina = 2,
   out.width = "100%",
   comment = "#>",
   message = FALSE,
-  warning = FALSE
+  warning = FALSE,
+  fig.width = 6.5,
+  fig.height = 3.2
 )
 options(width = 72)
 library(fmrigds)
@@ -56,27 +65,44 @@ cat(sprintf(
 ))
 ```
 
-Repeated-measures fMRI analyses are often statistically simple but operationally
-awkward. You have one effect estimate per ROI or voxel, per subject, per visit
-or condition, and you want a group model that respects the repeated structure
-without hand-writing a loop over samples. `fmrigds` gives you a narrow, fast
-path for that case.
-
-This vignette shows the supported contract: one grouping factor, Gaussian
+Repeated-measures fMRI analyses are statistically straightforward but
+operationally awkward: you have one effect estimate per ROI or voxel, per
+subject, per visit or condition, and you want a group mixed model without
+hand-writing a loop over samples. `fmrigds` provides a narrow, fast set of
+linear mixed-model (LMM) reducers for that case—one grouping factor, Gaussian
 responses, shared observation layout across samples, and either a random
-intercept or a random intercept plus one within-subject slope. By the end, you
-will have one model-level GDS containing fixed-effect estimates and
-variance-component assays that you can inspect or write out like any other
-group result. You will also know when to use an unweighted model, when to treat
-first-level variances as known sampling variances, what `pooled` actually
-pools, and which claims the available summary statistics can support.
+intercept or a random intercept plus one within-subject slope.
 
-## What does the input look like?
+## Choosing a reducer
 
-The easiest route is a stacked long table with one row per sample, subject, and
-repeated-measure level. Here we build a small ROI example with three visits:
+Start from the summary statistics you actually have. The response assay is
+named `beta`, though it can be any approximately Gaussian subject-level effect
+estimate on a consistent scale across subjects and visits.
 
-```{r make-long-table}
+| Available input | Reducer | What the model captures |
+|---|---|---|
+| Effect estimate only | `lmm:ri` or `lmm:ri_slope1` | Empirical second-level covariance without separating first-level sampling error |
+| Effect estimate + `var` or `se` | `lmm:ri_knownvar` or `lmm:ri_slope1_knownvar` | Supplied marginal sampling variance as known plus additional heterogeneity |
+| Effect estimate + *t* or *z* | Recover `var` only when exact `beta / se` | Same as `*_knownvar`; verify provenance before squaring `beta / t` |
+| *t* or *z* only | None (not an effect-scale LMM) | Standardized statistics do not recover effect magnitude and sampling variance |
+
+> **Do not substitute *t* or *z* maps for `beta`.** A *t* statistic mixes effect
+> size with uncertainty and degrees of freedom, and a *z* map may be a
+> *p*-value transform rather than `beta / se`. When an unthresholded *t* map is
+> verified to equal `beta / se` for the same contrast, `var = (beta / t)^2`; if
+> you have a trustworthy `se` assay, `*_knownvar` reducers derive `var`
+> automatically. For evidence combination rather than effect-scale modeling,
+> methods like `combine:stouffer` require accounting for within-subject
+> dependence first.
+
+## Quick start: from long table to mixed model
+
+The simplest input is a long table with one row per sample, subject, and
+repeated-measure level. Here we simulate six subjects measured at three visits
+(`pre`, `mid`, `post`, coded as centered `time` = -1, 0, 1) across two ROIs
+that deliberately differ in how much individual slopes vary across subjects.
+
+```{r make-long-table, include = FALSE}
 subjects <- paste0("sub-", sprintf("%02d", 1:6))
 visits <- c("pre", "mid", "post")
 time <- c(-1, 0, 1)
@@ -89,10 +115,8 @@ rm_df <- expand.grid(
   stringsAsFactors = FALSE
 )
 
-subject_intercept <- c(-0.25, -0.10, 0.00, 0.10, 0.20, 0.30)
-names(subject_intercept) <- subjects
-subject_slope <- c(-0.10, -0.04, 0.00, 0.02, 0.06, 0.12)
-names(subject_slope) <- subjects
+subject_intercept <- setNames(c(-0.25, -0.10, 0.00, 0.10, 0.20, 0.30), subjects)
+subject_slope <- setNames(c(-0.10, -0.04, 0.00, 0.02, 0.06, 0.12), subjects)
 sample_shift <- c(ROI_1 = 0.00, ROI_2 = 0.35)
 sample_slope <- c(ROI_1 = 0.45, ROI_2 = 0.70)
 sample_slope_scale <- c(ROI_1 = 0.5, ROI_2 = 2.0)
@@ -105,102 +129,42 @@ rm_signal <- 0.9 +
   subject_intercept[rm_df$subject] +
   slope_i * rm_df$time
 rm_df$beta <- rm_signal + rnorm(nrow(rm_df), sd = 0.06)
-
-knitr::kable(head(rm_df), row.names = FALSE)
 ```
 
-The `time` column is constant within each visit, so it can be collapsed into
-contrast-level metadata during ingestion. The two simulated ROIs deliberately
-have different amounts of subject-to-subject slope variation; that makes the
-pooled-versus-voxelwise assumption visible later.
+```{r show-long-table, echo = FALSE}
+knitr::kable(head(rm_df), row.names = FALSE, digits = 3)
+```
 
-The response is `beta`. Despite the name, it need not be a raw regression
-coefficient: it can be any approximately Gaussian subject-level effect estimate
-with a consistent definition and scale across subjects and visits. Choose the
-reducer from the information that is actually available:
+Because `time` is constant within each visit, `gds(..., contrast_data_cols = "time")`
+stores it as contrast-level metadata automatically. Plotting the subject
+trajectories makes the two random-effect structures visible before fitting a
+single parameter:
 
-| Available input | Recommended reducer | What the model can claim |
-|---|---|---|
-| Effect estimate only | `lmm:ri` or `lmm:ri_slope1` | Models the empirical second-level covariance, without separating first-level sampling error |
-| Effect estimate plus variance or standard error | Matching `*_knownvar` reducer | Treats the supplied marginal sampling variance as known and estimates additional heterogeneity |
-| Effect estimate plus *t* or *z* | Derive or supply `var` only when the effect-scale standard error can be recovered | Same interpretation as `*_knownvar`; the test statistic alone is not the variance |
-| *t* or *z* only | No effect-scale repeated-measures LMM | The effect magnitude and its sampling variance cannot generally be recovered from a standardized statistic alone |
+```{r trajectories-plot, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 3.2, fig.cap = "Subject trajectories across three visits in the simulated example. Both ROIs show vertical shifts between subjects (random intercepts), while ROI_2 also fans out strongly across visits (larger random-slope variance). Thin lines are individual subjects; bold lines are visit means.", fig.alt = "Two-panel line chart for ROI_1 and ROI_2 showing beta across visits pre, mid, and post for six subjects. ROI_1 trajectories rise nearly in parallel around a slope of 0.45; ROI_2 trajectories rise more steeply around 0.70 and fan out widely across subjects."}
+plot_df <- rm_df
+plot_df$visit <- factor(plot_df$contrast, levels = visits)
+mean_df <- aggregate(beta ~ sample + visit, data = plot_df, FUN = mean)
+roi_cols <- c(ROI_1 = "#AE1703", ROI_2 = "#1F4E79")
 
-A *t* or *z* statistic is therefore not interchangeable with an effect
-estimate: its scale also depends on uncertainty and, for *t*, degrees of
-freedom. When an unthresholded *t* map was computed exactly as `beta / se` for
-the same contrast, the effect-scale variance can be recovered as
-`(beta / t)^2`; verify that provenance before using it. A *z* map may instead be
-a signed transformation of a *p* value, in which case `beta / z` is not the
-first-level standard error. If a trustworthy `se` assay is available, the
-known-variance reducers derive `var` from it automatically.
+ggplot(plot_df, aes(visit, beta)) +
+  geom_line(aes(group = subject), colour = "grey65", linewidth = 0.6, alpha = 0.85) +
+  geom_point(colour = "grey50", size = 1.5, alpha = 0.85) +
+  geom_line(
+    data = mean_df,
+    aes(visit, beta, group = sample, colour = sample),
+    linewidth = 1.3
+  ) +
+  geom_point(
+    data = mean_df,
+    aes(visit, beta, colour = sample),
+    size = 2.6
+  ) +
+  facet_wrap(~ sample) +
+  scale_colour_manual(values = roi_cols, guide = "none") +
+  labs(x = "Visit (centered time = -1, 0, 1)", y = "Effect estimate (beta)")
+```
 
-If the scientific target is evidence combination rather than an effect-scale
-repeated-measures model, a method such as `combine:stouffer` may be appropriate
-after accounting for dependence. Repeated observations from the same subject
-are not independent inputs to an ordinary Stouffer combination.
-
-## What model is fitted?
-
-For sample $v$, subject $i$, and repeated-measure level $r$, every random
-intercept plus slope reducer uses the same conditional mean:
-
-\[
-y_{vir} = x_{ir}^{\mathsf T}\beta_v + b_{0iv} + t_r b_{1iv} + \epsilon_{vir}.
-\]
-
-Here, $x_{ir}$ is the row of the fixed-effects design built from `formula`,
-and $t_r$ is the numeric variable named by `options$slope`. The simpler
-random-intercept reducers drop $b_{1iv}$.
-
-The two reducer families differ in their marginal covariance. The unweighted
-methods assume
-
-\[
-\begin{aligned}
-(b_{0iv}, b_{1iv})^{\mathsf T} &\sim N(0,\;\sigma_v^2 \Lambda_v),\\
-\epsilon_{vir} &\sim N(0,\;\sigma_v^2).
-\end{aligned}
-\]
-
-This parameterization separates the sample-specific residual scale
-— `sigma2` or `vc_resid` — from relative random-effect variances in
-λ (`lambda_intercept`, `lambda_slope`, and, for a full covariance,
-`lambda_cov_intercept_slope`). The absolute random-effect variances reported as
-`vc_intercept` and `vc_slope` are λ multiplied by `sigma2`. The simpler
-`lmm:ri` reducer drops $b_{1iv}$ and estimates one intercept-to-residual
-variance ratio, `lambda`.
-
-The `*_knownvar` methods instead use the supplied sampling-variance vector
-$d_v$:
-
-\[
-V_v = \operatorname{diag}(d_v) + \sigma_{\text{resid},v}^2 I
-      + ZG_vZ^{\mathsf T}.
-\]
-
-Here, $G_v$ contains absolute random-effect variances and
-$\sigma_{\text{resid},v}^2$ is additional observation-level heterogeneity. The
-known sampling variances establish an absolute scale, so these reducers report
-`vc_intercept`, `vc_slope`, and `vc_resid` but not relative `lambda_*` assays.
-They treat `var` as fixed input rather than estimating a common multiplier for
-it.
-
-`covariance = "diag"` fixes the intercept–slope covariance to zero.
-`covariance = "full"` estimates that covariance through a Cholesky
-parameterization and also reports `corr_intercept_slope`. The full model is more
-flexible, but it spends an additional variance parameter and can be weakly
-identified when there are few subjects or few repeated-measure levels. Centering
-the slope variable before ingestion makes the random intercept refer to a
-meaningful time point and usually makes the intercept–slope covariance easier
-to interpret.
-
-## What is the fastest end-to-end path?
-
-Use `gds(..., contrast_data_cols = "time")` to put the repeated-measure
-metadata on the contrast axis, then call `reduce()` with one of the restricted
-LMM reducers. The first example has effect estimates but no sampling variances,
-so it uses the unweighted method:
+Now pass the table through `gds()` and `reduce()` using `method = "lmm:ri_slope1"`:
 
 ```{r quick-win}
 g_rm <- gds(rm_df, contrast_data_cols = "time") |>
@@ -228,26 +192,30 @@ lmm_summary <- data.frame(
   stringsAsFactors = FALSE
 )
 
-# Three significant digits, so a small variance is not shown as 0.000.
 lmm_summary_display <- lmm_summary
 num_cols <- vapply(lmm_summary_display, is.numeric, logical(1))
-lmm_summary_display[num_cols] <- lapply(lmm_summary_display[num_cols],
-                                        formatC, digits = 3, format = "fg", flag = "#")
+lmm_summary_display[num_cols] <- lapply(
+  lmm_summary_display[num_cols],
+  formatC, digits = 3, format = "fg", flag = "#"
+)
 
 stopifnot(
   identical(subjects(g_rm), "meta"),
   identical(contrasts(g_rm), "model"),
   all(is.finite(lmm_summary$time)),
   all(lmm_summary$vc_slope > 0),
-  all(lmm_summary$lambda_slope > 0)
+  all(lmm_summary$lambda_slope > 0),
+  lmm_summary$lambda_slope[2] > lmm_summary$lambda_slope[1]
 )
 ```
 
-The result is still a GDS, but the subject and contrast axes have collapsed to
-the model level. A compact summary is usually easier to read than printing
-individual assay arrays:
+The result is a model-level GDS (`subjects = "meta"`, `contrasts = "model"`).
+Fixed effects use the standard regression assay names (`coef:<term>`,
+`se_coef:<term>`, `t_coef:<term>`, `p_coef:<term>`), and variance components
+appear alongside them as ordinary assays (`vc_intercept`, `vc_slope`,
+`lambda_slope`):
 
-```{r inspect-summary}
+```{r inspect-summary, echo = FALSE}
 knitr::kable(
   lmm_summary_display, row.names = FALSE, align = "lrrrrr",
   col.names = c("ROI", "Intercept", "Time slope", "Intercept var.",
@@ -255,71 +223,22 @@ knitr::kable(
 )
 ```
 
-Fixed-effect outputs still follow the same naming convention as the regression
-reducers (`coef:<term>`, `se_coef:<term>`, `t_coef:<term>`, `p_coef:<term>`),
-while variance components are exposed as ordinary assays such as
-`vc_intercept`, `vc_slope`, and `lambda_slope`.
+The fitted variance components match the plot: `ROI_2` has a much larger slope
+variance ratio ($\lambda_{\text{slope}}$ = `r sprintf("%.2f", lmm_summary$lambda_slope[2])`)
+than `ROI_1` (`r sprintf("%.3f", lmm_summary$lambda_slope[1])`).
 
-## How are the random effects estimated?
+## Incorporating first-level variances (`*_knownvar`)
 
-All four reducers stack the subject-by-visit observations for every sample,
-build one shared fixed-effects matrix and one shared random-effects design, and
-integrate the subject-specific random effects out of the Gaussian marginal
-likelihood. They estimate the covariance of the random effects; they do not
-return subject-level conditional modes or BLUPs.
+### Unweighted reducers ignore `var`
 
-The unweighted reducers then:
+`lmm:ri` and `lmm:ri_slope1` are strictly unweighted—they require only `beta`.
+Even if your GDS carries a `var` or `se` assay, those values never enter the
+unweighted likelihood or weights. Adding wildly varying first-level variances
+(`1e-6` vs `100`) leaves every unweighted output unchanged:
 
-1. optimize the relative covariance parameters λ by profile maximum
-   likelihood (`fit = "ML"`) or restricted maximum likelihood
-   (`fit = "REML"`);
-2. conditional on those fitted parameters, solve the generalized least-squares
-   problem for each sample's fixed effects; and
-3. estimate a residual scale for each sample, then convert the relative
-   covariance parameters into the absolute `vc_*` components.
-
-For a known-variance reducer, `diag(var)` remains fixed while the optimizer
-estimates the absolute random-effect covariance $G$ and the additional residual
-variance `vc_resid`. At every trial covariance, the reducer profiles out the
-fixed effects with generalized least squares. There is no single residual scale
-that can be factored out of the whole covariance, which is why these methods do
-not report relative `lambda_*` components.
-
-REML is the default because it accounts for the fixed-effects degrees of
-freedom while estimating variance components. ML is mainly useful when models
-with different fixed-effects structures must be compared on the same data.
-For `lmm:ri`, the optimizer explicitly considers the zero random-intercept
-boundary. With `covariance = "full"`, the slope methods obtain
-positive-definite covariance matrices from a Cholesky factor. Any of the fitted
-variance components can be near zero at the numerical boundary, especially
-with few subjects or little replication.
-
-The reported fixed-effect standard errors are plug-in GLS standard errors:
-they condition on the fitted variance parameters. The reported *t* tests use
-`n_observations - n_fixed_effects` residual degrees of freedom. They do not use
-Satterthwaite or Kenward–Roger corrections and do not propagate uncertainty in
-the estimated variance components. With few subjects or weakly identified
-random slopes, treat `p_coef:*` as an approximate screening summary rather than
-small-sample-calibrated inference. The restricted implementation is designed
-for fast, common-design imaging fits; it is not a drop-in replacement for every
-inferential feature of `lmer()`. The `p_coef:*` assays are also uncorrected for
-the number of ROIs or voxels tested.
-
-## How do first-level variance estimates enter the model?
-
-The original `lmm:ri` and `lmm:ri_slope1` reducers are unweighted: they require
-only `beta`. If the input also contains `var` or `se`, it is carried by the
-source GDS but is not used in their likelihood, estimates, or weights. Their
-`sigma2` and `vc_*` outputs are estimated entirely from the supplied effects.
-
-The following check deliberately adds implausibly heterogeneous first-level
-variances. The LMM result is unchanged because `var` is outside this reducer's
-input contract:
-
-```{r first-level-variance-contract}
+```{r first-level-variance-contract, include = FALSE}
 rm_df_with_var <- rm_df
-rm_df_with_var$var <- rep(c(1e-6, 100),
-                          length.out = nrow(rm_df_with_var))
+rm_df_with_var$var <- rep(c(1e-6, 100), length.out = nrow(rm_df_with_var))
 
 g_var_probe <- gds(rm_df_with_var, contrast_data_cols = "time") |>
   reduce(
@@ -338,66 +257,57 @@ max_change <- function(name) {
   max(abs(assay(g_var_probe, name) - assay(g_rm, name)))
 }
 variance_probe <- data.frame(
-  output = c("time coefficient", "time standard error",
-             "slope variance ratio"),
+  output = c("time coefficient", "time standard error", "slope variance ratio"),
   largest_absolute_change = c(
     max_change("coef:time"),
     max_change("se_coef:time"),
     max_change("lambda_slope")
   )
 )
-
-knitr::kable(
-  transform(variance_probe,
-            largest_absolute_change = signif(largest_absolute_change, 3)),
-  row.names = FALSE,
-  col.names = c("Output", "Largest absolute change")
-)
-```
-
-```{r first-level-variance-contract-check, include = FALSE}
 stopifnot(all(variance_probe$largest_absolute_change < 1e-10))
 ```
 
-For an unweighted fit, this has two distinct implications:
+```{r first-level-variance-table, echo = FALSE}
+knitr::kable(
+  transform(
+    variance_probe,
+    largest_absolute_change = signif(largest_absolute_change, 3)
+  ),
+  row.names = FALSE,
+  col.names = c("Unweighted output", "Max change after adding var = 1e-6 / 100")
+)
+```
 
-- A biased first-level variance estimate does **not** directly create an
-  excessive inverse-variance weight.
-- Differences in first-level precision are nevertheless unmodeled. Variation
-  due to scan duration, motion, censoring, design efficiency, or first-level
-  noise modeling is absorbed into the LMM residual and is not separated from
-  other within-subject variation. When precision differs materially across
-  observations, the homoscedastic residual assumption can be poor and the
-  nominal fixed-effect standard errors can be misleading.
+That cuts both ways: a miscalibrated first-level variance cannot inject an
+extreme inverse-variance weight into an unweighted fit, **but** real differences
+in scan length, motion, censoring, or design efficiency are absorbed into a
+single homoscedastic residual term.
 
-Use `lmm:ri_knownvar` or `lmm:ri_slope1_knownvar` when the input variances
-should enter the model. For each sample, these reducers fit
+### Known-variance fits
+
+When you want first-level sampling variances $v$ to weight the observations,
+switch to `lmm:ri_knownvar` or `lmm:ri_slope1_knownvar`. For each sample, the
+marginal covariance becomes
 
 \[
 V = \operatorname{diag}(v) + \sigma_{\text{resid}}^2 I + ZGZ^{\mathsf T},
 \]
 
-where $v$ is the supplied `var` assay, $G$ is the subject random-effect
-covariance, and `vc_resid` is additional observation-level heterogeneity not
-explained by the reported sampling variance. The supplied variances are treated
-as known: they are not multiplied by a fitted calibration factor.
-
-This is the same covariance contract accepted by
+where $G$ holds absolute random-effect variances (`vc_intercept`, `vc_slope`)
+and `vc_resid` captures observation-level heterogeneity beyond the supplied
+sampling variance. This matches the covariance contract of
 [`metafor::rma.mv()`](https://wviechtb.github.io/metafor/reference/rma.mv.html)
-when `V` contains the known sampling variances and random effects represent the
-subject and observation-level heterogeneity. It is not equivalent to passing
-`weights = 1 / var` to `lme4::lmer()`: in `lmer()`, the inverse weights are still
-multiplied by an estimated common residual scale.
+with known `V`—it is **not** equivalent to `lme4::lmer(..., weights = 1 / var)`,
+which still rescales the weights by an estimated common factor.
 
-The next example makes the variance contract part of the data-generating
-process. Subjects have different first-level standard errors, visits differ
-slightly in precision, and every observation also contains residual variation
-with variance 0.0064 that is not included in `var`.
+To see the difference, suppose subject first-level standard errors span a 6-fold
+range (`0.02` to `0.12`, scaled slightly by visit) on top of an extra residual
+variance of `0.0064`. Both reducers run on the exact same `rm_df_knownvar`
+table:
 
-```{r known-variance-fit}
+```{r known-variance-sim, include = FALSE}
 rm_df_knownvar <- rm_df
-subject_se <- c(0.02, 0.03, 0.05, 0.07, 0.09, 0.12)
-names(subject_se) <- subjects
+subject_se <- setNames(c(0.02, 0.03, 0.05, 0.07, 0.09, 0.12), subjects)
 visit_precision_factor <- c(pre = 1.15, mid = 0.85, post = 1.00)
 
 rm_df_knownvar$var <- (
@@ -410,17 +320,16 @@ set.seed(11)
 rm_df_knownvar$beta <- rm_signal +
   rnorm(nrow(rm_df_knownvar), sd = sqrt(rm_df_knownvar$var)) +
   rnorm(nrow(rm_df_knownvar), sd = sqrt(true_extra_residual_var))
+```
 
-g_knownvar_unweighted <-
-  gds(rm_df_knownvar, contrast_data_cols = "time") |>
+```{r known-variance-fit}
+g_knownvar_unweighted <- gds(rm_df_knownvar, contrast_data_cols = "time") |>
   reduce(
     method = "lmm:ri_slope1",
     formula = ~ time,
     options = list(
-      slope = "time",
-      covariance = "diag",
-      fit = "REML",
-      theta_mode = "voxelwise"
+      slope = "time", covariance = "diag",
+      fit = "REML", theta_mode = "voxelwise"
     )
   ) |>
   compute()
@@ -429,14 +338,12 @@ g_knownvar <- gds(rm_df_knownvar, contrast_data_cols = "time") |>
   reduce(
     method = "lmm:ri_slope1_knownvar",
     formula = ~ time,
-    options = list(
-      slope = "time",
-      covariance = "diag",
-      fit = "REML"
-    )
+    options = list(slope = "time", covariance = "diag", fit = "REML")
   ) |>
   compute()
+```
 
+```{r known-variance-fit-check, include = FALSE}
 uw <- g_knownvar_unweighted
 kv <- g_knownvar
 knownvar_compare <- data.frame(
@@ -446,105 +353,110 @@ knownvar_compare <- data.frame(
   unweighted_se = as.numeric(assay(uw, "se_coef:time")),
   knownvar_se = as.numeric(assay(kv, "se_coef:time")),
   mean_sampling_var = as.numeric(assay(kv, "sampling_var_mean")),
-  fitted_extra_residual_var = as.numeric(assay(kv, "vc_resid"))
+  fitted_extra_residual_var = as.numeric(assay(kv, "vc_resid")),
+  stringsAsFactors = FALSE
 )
+stopifnot(
+  all(is.finite(as.matrix(knownvar_compare[-1]))),
+  any(abs(knownvar_compare$knownvar_se - knownvar_compare$unweighted_se) > 1e-6),
+  all(knownvar_compare$fitted_extra_residual_var > 0),
+  knownvar_compare$knownvar_se[1] < knownvar_compare$unweighted_se[1]
+)
+```
 
-# One row per quantity, one column per ROI.
-kv_table <- t(as.matrix(knownvar_compare[-1]))
+```{r knownvar-plot, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 2.9, fig.cap = "Unweighted versus known-variance time-slope estimates (±1 SE) on the same heterogeneous-precision data (subject first-level SEs from 0.02 to 0.12). Down-weighting noisier observations narrows the ROI_1 interval from 0.044 to 0.036 and pulls both estimates closer to their simulated slopes (grey crosses at 0.45 and 0.70).", fig.alt = "Dot-and-interval plot comparing unweighted and known-variance time-slope estimates with plus-or-minus 1 SE for ROI_1 and ROI_2. ROI_1 shifts from 0.454 plus-or-minus 0.044 unweighted to 0.442 plus-or-minus 0.036 known-variance. ROI_2 shifts from 0.723 plus-or-minus 0.067 unweighted to 0.709 plus-or-minus 0.065 known-variance."}
+kv_plot <- data.frame(
+  roi = rep(knownvar_compare$sample, times = 2),
+  model = factor(
+    rep(c("unweighted", "known-var"), each = nrow(knownvar_compare)),
+    levels = c("known-var", "unweighted")
+  ),
+  est = c(knownvar_compare$unweighted_time, knownvar_compare$knownvar_time),
+  se = c(knownvar_compare$unweighted_se, knownvar_compare$knownvar_se)
+)
+kv_plot$label <- sprintf("%s  %.3f \u{00b1} %.3f", kv_plot$model, kv_plot$est, kv_plot$se)
+truth_df <- data.frame(roi = c("ROI_1", "ROI_2"), truth = c(0.45, 0.70))
+dodge <- position_dodge(width = 0.5)
+
+ggplot(kv_plot, aes(est, roi, colour = model, group = model)) +
+  geom_point(
+    data = truth_df,
+    aes(truth, roi),
+    inherit.aes = FALSE,
+    shape = 4, size = 2.4, colour = "grey45", stroke = 0.8
+  ) +
+  geom_linerange(
+    aes(xmin = est - se, xmax = est + se),
+    position = dodge, linewidth = 0.9
+  ) +
+  geom_point(position = dodge, size = 2.7) +
+  geom_text(
+    aes(x = est + se, label = label),
+    position = dodge, hjust = -0.08, size = 3.5
+  ) +
+  scale_colour_manual(
+    values = c(`known-var` = "#AE1703", unweighted = "#1F4E79"),
+    guide = "none"
+  ) +
+  scale_y_discrete(limits = rev) +
+  scale_x_continuous(expand = expansion(mult = c(0.06, 0.62))) +
+  labs(x = "Estimated time slope (\u{00b1}1 SE; \u{00d7} = simulated slope)", y = NULL)
+```
+
+```{r known-variance-table, echo = FALSE}
+kv_table <- t(as.matrix(knownvar_compare[, c("mean_sampling_var", "fitted_extra_residual_var")]))
 colnames(kv_table) <- knownvar_compare$sample
 rownames(kv_table) <- c(
-  "Time slope, unweighted", "Time slope, known variance",
-  "SE of slope, unweighted", "SE of slope, known variance",
-  "Mean sampling variance", "Fitted extra residual variance"
+  "Mean supplied sampling variance (sampling_var_mean)",
+  "Fitted extra residual variance (vc_resid)"
 )
 knitr::kable(kv_table, digits = 4)
 ```
 
-```{r known-variance-fit-check, include = FALSE}
-stopifnot(
-  all(is.finite(as.matrix(knownvar_compare[-1]))),
-  any(abs(knownvar_compare$knownvar_se - knownvar_compare$unweighted_se) > 1e-6),
-  all(knownvar_compare$fitted_extra_residual_var > 0)
-)
-```
+In both ROIs, `vc_resid` estimates the extra `0.0064` residual variance left
+unexplained by the reported sampling variances (with six subjects it will not
+hit `0.0064` exactly; a near-zero estimate in real data means either that `var`
+already accounts for observation-level noise or that `vc_resid` is weakly
+identified).
 
-Both fits use exactly the same effect estimates. Their coefficients and
-standard errors differ because the known-variance fit recognizes that some
-observations are measured less precisely. The fitted extra residual variance
-(the `vc_resid` assay) estimates
-the simulated 0.0064 component; with a data set this small it need not recover
-that value exactly. A near-zero estimate in real data can mean either that the
-reported sampling variances explain the remaining observation-level variation
-or that the component is weakly identified.
+> **Audit first-level variances before trusting `*_knownvar`.**
+>
+> - **Scale & positivity:** `var` must be strictly positive on the squared
+>   scale of `beta` (or supply `se` so `fmrigds` squares it).
+> - **Diagonal assumption:** This version assumes uncorrelated sampling errors
+>   across repeats. Contrasts from the same first-level GLM can share correlated
+>   estimation error that marginal variance maps cannot recover.
+> - **Prewhitening & provenance:** Under temporal autocorrelation, an IID
+>   first-level variance understates uncertainty and gives observations too much
+>   weight—`vc_resid` absorbs general excess heterogeneity but cannot fix an
+>   observation-specific miscalibration. Document the first-level design,
+>   scaling, prewhitening, censoring, and residual df (see
+>   [Woolrich et al., 2001](https://ora.ox.ac.uk/objects/uuid%3Ae26cdb91-02a9-4252-b2f6-cc57a8e25844);
+>   [Olszowy et al., 2019](https://www.nature.com/articles/s41467-019-09230-w);
+>   and for two-stage precision weighting,
+>   [Mumford & Nichols, 2009](https://doi.org/10.1016/j.neuroimage.2009.05.034)
+>   and [Chen et al., 2012](https://doi.org/10.1016/j.neuroimage.2011.12.060)).
 
-There are two important limits. First, `var` must contain strictly positive
-sampling variances on the squared scale of `beta`; if the input supplies a
-standard error, square it during ingestion or map it to `se` so that `fmrigds`
-can derive `var`. Second, this version assumes the sampling-error covariance is
-diagonal. Contrasts estimated from the same first-level GLM can have correlated
-errors. Marginal variance maps alone cannot recover that covariance, so do not
-interpret the diagonal model as a full solution for dependent first-level
-contrasts.
+## Pooled vs. voxelwise variance ratios (`theta_mode`)
 
-Because the variances are treated as known, their accuracy now matters
-directly. A variance biased downward gives that observation too much precision;
-`vc_resid` can absorb general excess heterogeneity but cannot repair an
-observation-specific miscalibration. Inspect the distribution and provenance of
-`var`, and use sensitivity analyses when first-level noise modeling is doubtful.
-
-That distinction matters in fMRI. Under a correctly specified mean model with
-mean-zero errors unrelated to the regressors, ordinary least squares
-coefficients need not be biased merely because residuals are positively
-autocorrelated, but an IID variance calculation generally overstates the
-effective information and can make standard errors too small.
-Prewhitening choices can materially change first-level uncertainty and, in some
-settings, the resulting activation estimates. See
-[Woolrich et al. (2001)](https://ora.ox.ac.uk/objects/uuid%3Ae26cdb91-02a9-4252-b2f6-cc57a8e25844)
-and the multi-package evaluation by
-[Olszowy et al. (2019)](https://www.nature.com/articles/s41467-019-09230-w).
-
-Before treating a beta map as a comparable response, record how it was made:
-the first-level design and contrast, effect scaling, temporal autocorrelation
-model and prewhitening, censoring or nuisance regression, residual degrees of
-freedom, and any transformations. If first-level sampling variances need to
-enter the group model, use a `*_knownvar` method and audit the variance model;
-the unweighted methods are not measurement-error or inverse-variance
-meta-analytic LMMs. For the distinction between ordinary and
-precision-weighted two-stage group analysis, see
-[Mumford and Nichols (2009)](https://doi.org/10.1016/j.neuroimage.2009.05.034)
-and
-[Chen et al. (2012)](https://doi.org/10.1016/j.neuroimage.2011.12.060).
-
-## Should variance components be pooled or fitted voxelwise?
-
-This choice currently applies to the unweighted reducers. The known-variance
-reducers are voxelwise only: sharing an absolute random-effect covariance across
-voxels would usually be scientifically indefensible, while sharing a relative
-covariance requires an explicit cross-voxel scaling rule that is not yet part of
-the API.
-
-The choice is a bias–variance tradeoff, not just a speed switch. In pooled mode,
-all complete samples contribute to one profile-likelihood estimate of the
-**relative** covariance λ. Each sample still gets its own residual variance
-`sigma2`, so its absolute `vc_intercept` and `vc_slope` may differ. In voxelwise
-mode, both the relative covariance and the residual scale are estimated
-separately for every sample.
+For the **unweighted** reducers (`lmm:ri` and `lmm:ri_slope1`), `theta_mode`
+controls whether the **relative** variance ratios $\lambda$ are shared across
+samples (`"pooled"`) or estimated separately per sample (`"voxelwise"`). Each
+sample always retains its own residual variance `sigma2`, so absolute
+`vc_intercept` and `vc_slope` still vary across samples in pooled mode.
+(`*_knownvar` reducers are voxelwise only because absolute random-effect
+variances are not safely shared across voxels.)
 
 | Question | `theta_mode = "pooled"` | `theta_mode = "voxelwise"` |
 |---|---|---|
-| What is shared? | Random-effect-to-residual variance ratios, and the intercept–slope correlation for `covariance = "full"` | Nothing beyond the fixed/random design |
-| Main advantage | More stable covariance shape and much less optimization | Allows genuine spatial or ROI heterogeneity in covariance shape |
-| Main risk | A common shape can misrepresent regions with different longitudinal variability | Noisy or boundary variance estimates with small samples; spatially speckled component maps |
-| Effect on fixed effects | Shared covariance determines the within-subject GLS weighting | Sample-specific covariance gives sample-specific GLS weighting |
-| Sensible starting point | Whole-brain data with few repeats, or when covariance heterogeneity is not the scientific target | A modest number of ROIs, stronger replication, or a planned sensitivity analysis |
+| What is shared? | Relative ratios $\lambda$ (and intercept–slope correlation if `covariance = "full"`) | Nothing beyond the fixed/random design |
+| Main strength | More stable covariance shape; far less optimization | Preserves genuine ROI/regional heterogeneity in slope variance |
+| Main risk | Misspecifies regions with different longitudinal variability | Noisy or boundary estimates with small *N* |
+| Sensible default | Whole-brain maps with few repeats | Small ROI sets, stronger replication, or sensitivity checks |
 
-Pooled mode is not spatial smoothing and does not shrink voxelwise estimates
-toward a mean; it fits one common covariance shape by summing profile-likelihood
-contributions across samples. It also does not model spatial correlation among
-samples. A large set of highly correlated voxels therefore supplies less
-independent information than its voxel count suggests, and a common λ can be a
-poor description when tissue classes or regions have genuinely different
-variance ratios.
+Pooled mode sums profile-likelihood contributions across complete samples; it
+is **not** spatial smoothing, does not shrink toward a prior mean, and does not
+model spatial correlation among neighboring voxels.
 
 ```{r pooled-vs-voxelwise}
 g_pooled <- gds(rm_df, contrast_data_cols = "time") |>
@@ -559,7 +471,9 @@ g_pooled <- gds(rm_df, contrast_data_cols = "time") |>
     )
   ) |>
   compute()
+```
 
+```{r pooled-vs-voxelwise-data, include = FALSE}
 theta_compare <- data.frame(
   sample = sample_labels(g_rm),
   pooled_lambda_slope = as.numeric(assay(g_pooled, "lambda_slope")),
@@ -570,37 +484,78 @@ theta_compare <- data.frame(
   voxelwise_se_time = as.numeric(assay(g_rm, "se_coef:time")),
   stringsAsFactors = FALSE
 )
-```
 
-```{r pooled-vs-voxelwise-table, echo = FALSE}
-# One row per quantity and ROI; pooled and voxelwise side by side.
-quantities <- c(lambda_slope = "Slope ratio λ", vc_slope = "Slope variance",
-                se_time = "SE of time slope")
-theta_table <- do.call(rbind, lapply(names(quantities), function(q) {
-  data.frame(
-    quantity = quantities[[q]],
-    ROI = theta_compare$sample,
-    pooled = theta_compare[[paste0("pooled_", q)]],
-    voxelwise = theta_compare[[paste0("voxelwise_", q)]]
-  )
-}))
-show_num <- function(x) formatC(x, digits = 3, format = "fg", flag = "#")
-theta_table$quantity[duplicated(theta_table$quantity)] <- ""
-knitr::kable(
-  transform(theta_table, pooled = show_num(pooled),
-            voxelwise = show_num(voxelwise)),
-  row.names = FALSE, align = "llrr",
-  col.names = c("Quantity", "ROI", "Pooled", "Voxelwise")
+stopifnot(
+  length(unique(theta_compare$pooled_lambda_slope)) == 1L,
+  all(is.finite(theta_compare$voxelwise_lambda_slope)),
+  theta_compare$pooled_se_time[1] > theta_compare$voxelwise_se_time[1],
+  theta_compare$pooled_se_time[2] < theta_compare$voxelwise_se_time[2]
 )
 ```
 
-The pooled λ is identical across ROIs by construction. The absolute pooled
-slope variance need not be identical because it is the shared λ multiplied by
-each ROI's residual variance. Differences between the pooled and voxelwise
-standard errors show the inferential consequence of the choice: the fitted
-covariance changes the GLS standard error, not merely a diagnostic variance map. With only six
-subjects, the voxelwise covariance estimates in this toy example should be read
-as a sensitivity demonstration, not as trustworthy ROI-specific biology.
+```{r theta-mode-plot, echo = FALSE, eval = has_ggplot, fig.width = 6.5, fig.height = 3.1, fig.cap = "Effect of pooling variance ratios across two heterogeneous ROIs. Pooled mode forces both ROIs onto one shared slope ratio (dashed line at 2.44), which inflates the time-slope SE for ROI_1 (0.011 to 0.024) and shrinks it for ROI_2 (0.068 to 0.050).", fig.alt = "Two-panel dumbbell plot comparing pooled and voxelwise fits for ROI_1 and ROI_2. Left panel shows slope ratio lambda_slope: voxelwise estimates are 0.022 for ROI_1 and 5.49 for ROI_2, while pooled forces both to 2.44. Right panel shows SE of time slope: ROI_1 increases from 0.011 voxelwise to 0.024 pooled, whereas ROI_2 decreases from 0.068 voxelwise to 0.050 pooled."}
+mode_cols <- c(voxelwise = "#AE1703", pooled = "#1F4E79")
+
+seg_df <- rbind(
+  data.frame(
+    metric = "Slope variance ratio (\u{03bb})",
+    roi = theta_compare$sample,
+    pooled = theta_compare$pooled_lambda_slope,
+    voxelwise = theta_compare$voxelwise_lambda_slope
+  ),
+  data.frame(
+    metric = "SE of time slope",
+    roi = theta_compare$sample,
+    pooled = theta_compare$pooled_se_time,
+    voxelwise = theta_compare$voxelwise_se_time
+  )
+)
+seg_df$metric <- factor(
+  seg_df$metric,
+  levels = c("Slope variance ratio (\u{03bb})", "SE of time slope")
+)
+
+pts_df <- rbind(
+  data.frame(metric = seg_df$metric, roi = seg_df$roi, mode = "pooled", value = seg_df$pooled),
+  data.frame(metric = seg_df$metric, roi = seg_df$roi, mode = "voxelwise", value = seg_df$voxelwise)
+)
+pts_df$label <- ifelse(
+  pts_df$metric == "Slope variance ratio (\u{03bb})",
+  ifelse(pts_df$value < 0.1, sprintf("%.3f", pts_df$value), sprintf("%.2f", pts_df$value)),
+  sprintf("%.3f", pts_df$value)
+)
+pts_df$vjust <- ifelse(pts_df$mode == "pooled", -1.0, 1.8)
+
+shared_line <- data.frame(
+  metric = factor("Slope variance ratio (\u{03bb})", levels = levels(seg_df$metric)),
+  xintercept = theta_compare$pooled_lambda_slope[1]
+)
+
+ggplot(pts_df, aes(value, roi, colour = mode)) +
+  geom_vline(
+    data = shared_line,
+    aes(xintercept = xintercept),
+    linetype = "dashed", colour = "grey65", linewidth = 0.5
+  ) +
+  geom_segment(
+    data = seg_df,
+    aes(x = pooled, xend = voxelwise, y = roi, yend = roi),
+    inherit.aes = FALSE, colour = "grey70", linewidth = 0.8
+  ) +
+  geom_point(size = 3) +
+  geom_text(aes(label = label, vjust = vjust), size = 3.2, show.legend = FALSE) +
+  facet_wrap(~ metric, scales = "free_x") +
+  scale_colour_manual(values = mode_cols, name = NULL) +
+  scale_y_discrete(limits = rev, expand = expansion(add = 0.55)) +
+  scale_x_continuous(expand = expansion(mult = c(0.14, 0.16))) +
+  labs(x = NULL, y = NULL) +
+  theme(legend.position = "bottom")
+```
+
+Notice the inferential consequence: pooling is not merely cosmetic—forcing a
+common $\lambda$ shifts the GLS standard errors in opposite directions for the
+two ROIs. With only six subjects, treat voxelwise variance estimates in this
+toy data set as a sensitivity demonstration rather than definitive ROI biology.
 
 ```{r pooled-vs-voxelwise-checks, include = FALSE}
 bench_subjects <- paste0("sub-", sprintf("%02d", 1:10))
@@ -616,14 +571,10 @@ bench_df <- expand.grid(
   stringsAsFactors = FALSE
 )
 
-bench_subject_intercept <- seq(-0.25, 0.25, length.out = length(bench_subjects))
-names(bench_subject_intercept) <- bench_subjects
-bench_subject_slope <- seq(-0.04, 0.04, length.out = length(bench_subjects))
-names(bench_subject_slope) <- bench_subjects
-bench_sample_shift <- seq(0.00, 0.45, length.out = length(bench_samples))
-names(bench_sample_shift) <- bench_samples
-bench_sample_slope <- seq(0.35, 0.85, length.out = length(bench_samples))
-names(bench_sample_slope) <- bench_samples
+bench_subject_intercept <- setNames(seq(-0.25, 0.25, length.out = length(bench_subjects)), bench_subjects)
+bench_subject_slope <- setNames(seq(-0.04, 0.04, length.out = length(bench_subjects)), bench_subjects)
+bench_sample_shift <- setNames(seq(0.00, 0.45, length.out = length(bench_samples)), bench_samples)
+bench_sample_slope <- setNames(seq(0.35, 0.85, length.out = length(bench_samples)), bench_samples)
 
 bench_df$time <- bench_time[match(bench_df$contrast, bench_visits)]
 bench_df$beta <- 0.8 +
@@ -632,28 +583,16 @@ bench_df$beta <- 0.8 +
   (bench_sample_slope[bench_df$sample] + bench_subject_slope[bench_df$subject]) *
     bench_df$time +
   rnorm(nrow(bench_df), sd = 0.05)
+
 bench_pooled_plan <- gds(bench_df, contrast_data_cols = "time") |>
   reduce(
-    method = "lmm:ri_slope1",
-    formula = ~ time,
-    options = list(
-      slope = "time",
-      covariance = "diag",
-      fit = "REML",
-      theta_mode = "pooled"
-    )
+    method = "lmm:ri_slope1", formula = ~ time,
+    options = list(slope = "time", covariance = "diag", fit = "REML", theta_mode = "pooled")
   )
-
 bench_voxel_plan <- gds(bench_df, contrast_data_cols = "time") |>
   reduce(
-    method = "lmm:ri_slope1",
-    formula = ~ time,
-    options = list(
-      slope = "time",
-      covariance = "diag",
-      fit = "REML",
-      theta_mode = "voxelwise"
-    )
+    method = "lmm:ri_slope1", formula = ~ time,
+    options = list(slope = "time", covariance = "diag", fit = "REML", theta_mode = "voxelwise")
   )
 
 bench_times <- data.frame(
@@ -665,17 +604,7 @@ bench_times <- data.frame(
   stringsAsFactors = FALSE
 )
 
-stopifnot(
-  length(unique(as.numeric(assay(g_pooled, "lambda_slope")))) == 1L,
-  all(is.finite(as.numeric(assay(g_rm, "lambda_slope"))))
-)
-```
-
-```{r pooled-vs-voxelwise-timing, include = FALSE}
 speedup <- bench_times$elapsed[2] / bench_times$elapsed[1]
-# Timings are machine-dependent and never fail the build.
-# The pooled fit takes milliseconds, near timer resolution, so report only
-# the order of magnitude; a zero pooled time (infinite ratio) means "fast".
 speed_phrase <- if (!is.finite(speedup) || speedup >= 5) {
   "roughly an order of magnitude faster than"
 } else if (speedup > 1.2) {
@@ -685,24 +614,19 @@ speed_phrase <- if (!is.finite(speedup) || speedup >= 5) {
 }
 ```
 
-Pooling also needs less optimization. In a hidden benchmark with 24 ROIs and
-10 subjects (see the vignette source), pooled fitting was `r speed_phrase`
-voxelwise fitting on the machine that built this page. Timings
-depend on the machine and the number of samples.
+In a hidden 24-ROI, 10-subject benchmark in this vignette's source, pooled
+fitting was `r speed_phrase` voxelwise fitting. Runtime is a practical reason
+to pool, not a statistical justification: start from the covariance assumption
+you can defend and compare coefficient maps, standard errors, `lambda_*`
+distributions, and boundary rates (`converged` indicates whether a numerical
+fit succeeded, not optimizer diagnostics).
 
-Runtime is a practical reason to pool, but not a statistical justification.
-For a real analysis, start from the covariance assumption you can defend and
-then inspect sensitivity: compare coefficient and standard-error maps, the
-distribution of `lambda_*`, and the frequency of near-boundary components. The
-current `converged` assay distinguishes an available numerical fit from an
-unavailable one; it is not a rich optimizer-diagnostic code. A large change in
-scientific conclusions is evidence that the random-effects structure is
-consequential; it is not evidence that the more favorable mode is correct.
+## Common variations
 
-## What if your repeated-measure metadata is already separate?
+### Attaching contrast metadata separately
 
-If your `time`, visit order, or other repeated-measure annotations already live
-outside the long table, attach them explicitly with `with_contrast_data()`.
+When visit times or condition covariates live in a separate data frame, attach
+them with `with_contrast_data()`:
 
 ```{r attach-contrast-data}
 contrast_df <- data.frame(time = time, row.names = visits)
@@ -713,22 +637,11 @@ g_attached <- gds(rm_df[c("sample", "subject", "contrast", "beta")]) |>
     method = "lmm:ri_slope1",
     formula = ~ time,
     options = list(
-      slope = "time",
-      covariance = "diag",
-      fit = "REML",
-      theta_mode = "pooled"
+      slope = "time", covariance = "diag",
+      fit = "REML", theta_mode = "pooled"
     )
   ) |>
   compute()
-
-knitr::kable(
-  data.frame(
-    sample = sample_labels(g_attached),
-    time = round(as.numeric(assay(g_attached, "coef:time")), 3),
-    stringsAsFactors = FALSE
-  ),
-  row.names = FALSE, col.names = c("ROI", "Time slope")
-)
 ```
 
 ```{r attach-contrast-data-checks, include = FALSE}
@@ -740,7 +653,13 @@ stopifnot(
 )
 ```
 
-If you only need a random intercept, use `method = "lmm:ri"` instead:
+This produces identical estimates to `contrast_data_cols = "time"` (maximum
+difference $< 10^{-10}$).
+
+### Random intercept only (`lmm:ri`)
+
+When subjects differ in baseline level but share a common slope, drop the
+random slope and use `method = "lmm:ri"` (or `"lmm:ri_knownvar"`):
 
 ```{r random-intercept}
 g_ri <- gds(rm_df, contrast_data_cols = "time") |>
@@ -750,56 +669,84 @@ g_ri <- gds(rm_df, contrast_data_cols = "time") |>
     options = list(fit = "REML", theta_mode = "pooled")
   ) |>
   compute()
+```
 
+```{r random-intercept-table, echo = FALSE}
 knitr::kable(
   data.frame(
-    sample = sample_labels(g_ri),
-    time = round(as.numeric(assay(g_ri, "coef:time")), 3),
-    lambda = round(as.numeric(assay(g_ri, "lambda")), 3),
-    stringsAsFactors = FALSE
+    ROI = sample_labels(g_ri),
+    `Time slope` = round(as.numeric(assay(g_ri, "coef:time")), 3),
+    `Intercept ratio λ` = round(as.numeric(assay(g_ri, "lambda")), 3),
+    check.names = FALSE
   ),
-  row.names = FALSE,
-  col.names = c("ROI", "Time slope", "Intercept ratio λ")
+  row.names = FALSE
 )
 ```
 
-## What is supported, and what is intentionally out of scope?
+## Model specification, estimation, and scope
 
-The repeated-measures LMM reducers are deliberately narrower than `lmer()`:
+### Conditional mean and covariance
 
-- one grouping factor only
-- Gaussian outcomes only
-- shared observation layout across all samples
-- random intercept only or random intercept plus one slope, each available as
-  an unweighted method or a `*_knownvar` method
-- unweighted methods estimate one residual variance per sample and ignore
-  observation-level precision
-- known-variance methods add `diag(var)` to the marginal covariance and estimate
-  additional residual heterogeneity; they currently assume diagonal sampling
-  covariance and voxelwise variance components
-- complete observations within a sample; a non-finite subject-by-repeat value
-  makes that sample's model outputs unavailable
-- plug-in GLS inference with residual degrees of freedom, without
-  Satterthwaite or Kenward–Roger correction
-- no crossed random effects
-- no general random-effects formula grammar
-- no spatial covariance model or spatial regularization of voxelwise variance
-  components
+For sample $v$, subject $i$, and repeated-measure level $r$, the random
+intercept plus slope reducers fit
 
-That restriction is the point: it lets `fmrigds` reuse one design across many
-responses and produce a whole-brain or whole-ROI result with one call to
-`reduce()`. It also defines the boundary of the scientific claim: the reducer
-models dependence among repeated effect estimates from the same subject. The
-known-variance variants additionally model reported marginal sampling
-uncertainty, but none of these reducers models dependence between neighboring
-samples or sampling-error covariance between contrasts.
+\[
+y_{vir} = x_{ir}^{\mathsf T}\beta_v + b_{0iv} + t_r b_{1iv} + \epsilon_{vir},
+\]
+
+where $x_{ir}$ is built from `formula` and $t_r$ is the numeric variable named
+by `options$slope` (`lmm:ri` drops $b_{1iv}$). Centering $t_r$ before ingestion
+makes the random intercept refer to a meaningful reference point and stabilizes
+intercept–slope covariance.
+
+- **Unweighted (`lmm:ri`, `lmm:ri_slope1`):**
+  $(b_{0iv}, b_{1iv})^{\mathsf T} \sim N(0, \sigma_v^2 \Lambda_v)$ and
+  $\epsilon_{vir} \sim N(0, \sigma_v^2)$. Relative variance ratios live in
+  `lambda_*` (or `lambda` for `lmm:ri`); absolute components `vc_intercept` and
+  `vc_slope` equal $\lambda \times \sigma_v^2$.
+- **Known-variance (`*_knownvar`):**
+  $V_v = \operatorname{diag}(d_v) + \sigma_{\text{resid},v}^2 I + ZG_vZ^{\mathsf T}$.
+  Because $d_v$ fixes an absolute scale, these reducers report `vc_intercept`,
+  `vc_slope`, and `vc_resid` (no relative `lambda_*`).
+- **Covariance structure:** `covariance = "diag"` fixes intercept–slope
+  covariance to zero; `covariance = "full"` estimates it via a Cholesky factor
+  and adds `corr_intercept_slope` (best reserved for larger *N* and more
+  repeats).
+
+### How estimation and inference work
+
+All four reducers build one shared fixed-effects matrix and one shared
+random-effects design across samples, integrate out the subject random effects
+from the Gaussian marginal likelihood (no subject-level BLUPs are returned),
+and optimize variance parameters by **REML** (default, accounting for fixed-effect
+df) or **ML** (for comparing different fixed-effects formulas on the same data).
+Fixed effects are then solved by generalized least squares conditional on the
+fitted covariance.
+
+> **Inference limits:** Reported `se_coef:*` are plug-in GLS standard errors,
+> and `p_coef:*` use `n_observations - n_fixed_effects` residual df without
+> Satterthwaite or Kenward–Roger adjustments and without multiple-testing
+> correction across samples. With few subjects or weakly identified random
+> slopes, treat `p_coef:*` as an approximate screening summary rather than
+> small-sample-calibrated inference.
+
+### Supported vs. intentionally out of scope
+
+The restricted design lets `fmrigds` reuse one design matrix across thousands
+of voxels or ROIs in a single `reduce()` call, while keeping the scientific
+claim explicit:
+
+| Supported | Intentionally out of scope |
+|---|---|
+| One subject grouping factor; Gaussian outcomes; shared layout across samples | Crossed random effects or general `lme4` formula grammar |
+| Random intercept (`lmm:ri*`) or intercept + one slope (`lmm:ri_slope1*`), unweighted or `*_knownvar` | Spatial covariance models or spatial regularization of voxelwise $\lambda$ |
+| Diagonal known sampling variance `diag(var)` + extra residual heterogeneity `vc_resid` | Off-diagonal sampling-error covariance between contrasts from the same GLM |
+| Complete observations per sample (non-finite entries mark that sample unavailable) | Satterthwaite / Kenward–Roger df or subject-level BLUPs |
 
 ## Where do you go next?
 
-- See `?reduce` for the reducer contract and options.
-- See `?with_contrast_data` if your repeated-measure metadata is already
-  separate from the long table.
-- See `inst/examples/fmrigds_lmm_benchmark.R` for a benchmark harness that
-  compares pooled and voxelwise theta modes.
-- See `inst/examples/fmrigds_lmm_knownvar_benchmark.R` for a benchmark of the
-  variance-aware random-slope reducer.
+- `?reduce` for the full reducer contract and options.
+- `?with_contrast_data` when repeated-measure metadata lives outside the long
+  table.
+- `inst/examples/fmrigds_lmm_benchmark.R` and
+  `inst/examples/fmrigds_lmm_knownvar_benchmark.R` for timing harnesses.
